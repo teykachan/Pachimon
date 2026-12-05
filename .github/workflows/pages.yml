@@ -1,0 +1,96 @@
+# Builds trainsworld (with the custom timetable mod) and publishes it on GitHub Pages.
+# Put this file at .github/workflows/pages.yml in the repository, then in Settings > Pages set
+# "Source" to "GitHub Actions". Each push to main (or a run from the Actions tab) builds and publishes the game at
+# https://<user>.github.io/<repository>/
+#
+# The source may be in the repository either unpacked (a trainworld/ folder at the top, or inside trainsworld-main/)
+# or as the uploaded trainsworld-timetable-mod-v2-part*.zip files, which this unpacks first.
+# The game's data (maps, cities, terrain) is read from the published copy at data.anita.garden, which the
+# trainsworld README allows any site to read.
+
+name: Build and publish the game
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Find the source (unpacking the uploaded zips if that is how it came)
+        run: |
+          set -e
+          if ls trainsworld-timetable-mod-v2-part*.zip >/dev/null 2>&1; then
+            mkdir -p _src
+            for z in trainsworld-timetable-mod-v2-part*.zip; do unzip -q -o "$z" -d _src; done
+            ROOT="_src/trainsworld-main"
+          elif [ -d trainworld/app ]; then
+            ROOT="."
+          elif [ -d trainsworld-main/trainworld/app ]; then
+            ROOT="trainsworld-main"
+          else
+            echo "Could not find the trainworld folder or the part zips. The repository holds:"; ls -la; exit 1
+          fi
+          echo "ROOT=$ROOT" >> "$GITHUB_ENV"
+          echo "Source: $ROOT"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ${{ env.ROOT }}/trainworld/sim
+
+      - name: Install wasm-pack
+        run: command -v wasm-pack || cargo install wasm-pack --version 0.15.0 --locked
+
+      - name: Build the game
+        working-directory: ${{ env.ROOT }}/trainworld/app
+        run: |
+          npm ci || npm install
+          npm run wasm
+          npx vite build
+
+      - name: Point the page at the published game data
+        working-directory: ${{ env.ROOT }}/trainworld/app
+        run: |
+          set -e
+          VERSION="$(tr -d '[:space:]' < ../data-version.txt)"
+          META="<meta name=\"tw-data\" content=\"https://data.anita.garden/trainworld/${VERSION}/\"><meta name=\"tw-terrain\" content=\"https://data.anita.garden/trainworld/terrain-world/v2/\">"
+          sed -i "s#</head>#${META}</head>#" dist/index.html
+          grep -q 'name="tw-data"' dist/index.html
+          rm -rf dist/packs
+          touch dist/.nojekyll
+          echo "Data version: ${VERSION}"
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ env.ROOT }}/trainworld/app/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
