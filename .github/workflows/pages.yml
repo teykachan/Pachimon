@@ -4,7 +4,8 @@
 # https://<user>.github.io/<repository>/
 #
 # The source may be in the repository either unpacked (a trainworld/ folder at the top, or inside trainsworld-main/)
-# or as the uploaded trainsworld-timetable-mod-v2-part*.zip files, which this unpacks first.
+# or as the uploaded trainsworld-source-part*.zip files (or the older trainsworld-timetable-mod-v2-part*.zip), which
+# this unpacks first.
 # The game's data (maps, cities, terrain) is read from the published copy at data.anita.garden, which the
 # trainsworld README allows any site to read.
 
@@ -33,9 +34,13 @@ jobs:
       - name: Find the source (unpacking the uploaded zips if that is how it came)
         run: |
           set -e
-          if ls trainsworld-timetable-mod-v2-part*.zip >/dev/null 2>&1; then
+          # the newest uploaded zips: trainsworld-source-part*.zip, else the older trainsworld-timetable-mod-v2-part*.zip
+          ZIPS=""
+          if ls trainsworld-source-part*.zip >/dev/null 2>&1; then ZIPS="trainsworld-source-part*.zip"
+          elif ls trainsworld-timetable-mod-v2-part*.zip >/dev/null 2>&1; then ZIPS="trainsworld-timetable-mod-v2-part*.zip"; fi
+          if [ -n "$ZIPS" ]; then
             mkdir -p _src
-            for z in trainsworld-timetable-mod-v2-part*.zip; do unzip -q -o "$z" -d _src; done
+            for z in $ZIPS; do unzip -q -o "$z" -d _src; done
             ROOT="_src/trainsworld-main"
           elif [ -d trainworld/app ]; then
             ROOT="."
