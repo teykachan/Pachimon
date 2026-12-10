@@ -5,7 +5,8 @@
 #
 # The source may be in the repository either unpacked (a trainworld/ folder at the top, or inside trainsworld-main/)
 # or as the uploaded trainsworld-source-part*.zip files (or the older trainsworld-timetable-mod-v2-part*.zip), which
-# this unpacks first.
+# this unpacks first. Any trainsworld-update*.zip files (changes only, e.g. trainsworld-update-v4.zip) are then
+# unpacked over the source, oldest name first, whichever way the source came.
 # The game's data (maps, cities, terrain) is read from the published copy at data.anita.garden, which the
 # trainsworld README allows any site to read.
 
@@ -49,6 +50,10 @@ jobs:
           else
             echo "Could not find the trainworld folder or the part zips. The repository holds:"; ls -la; exit 1
           fi
+          # update zips hold only the changed files, at their paths under the source folder
+          for u in $(ls trainsworld-update*.zip 2>/dev/null | sort -V); do
+            echo "Applying $u"; unzip -q -o "$u" -d "$ROOT"
+          done
           echo "ROOT=$ROOT" >> "$GITHUB_ENV"
           echo "Source: $ROOT"
 
