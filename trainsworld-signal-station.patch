@@ -1,0 +1,1122 @@
+diff --git a/MOD-custom-timetable.md b/MOD-custom-timetable.md
+index 31c64d4..f2a898e 100644
+--- a/MOD-custom-timetable.md
++++ b/MOD-custom-timetable.md
+@@ -69,6 +69,16 @@
+ - 共用のパソコンでは、使い終わったら「この端末の同期をやめる」を押してください。
+ - 公開リポジトリには接続できません（他の人にセーブを見られないため）。
+ 
++## 信号場（乗降できない駅・停留所）
++
++- 駅・BRT駅・港・空港：パネルの「信号場（乗降なし）」を押します。建設済みでも無料で、Ctrl+Z で戻せます。どの路線でも乗り降り・乗り換えができなくなり、近くの住民は徒歩でそこを使いません。
++- 路上のバス停：停留所パネルの「乗降なし」を押します。その停留所の担当区間は、前後の停留所が受け持ちます。
++- 鉄道は、通過待ちや行き違いの待ち時間があるときだけ停車し、それ以外は通過します（通常の停車時間はかかりません）。追い越しには、信号場に「待避線」の改良も必要です。
++- バス・フェリー・飛行機には行き違いや待避の計算がないので、常に通過します。
++- 路線の始発・終着駅と、折り返す駅では停車します。
++- 待ち時間はゲーム内の計算上の平均です。平均がごく短いときは、停車せず減速だけになることがあります。
++- セーブレベルは 45 になります。この版で保存したセーブは、以前の版では開けません。
++
+ ## 線路の区間の収支と通過人員
+ 
+ 線路をクリックすると、下のパネルに「この区間」が出ます。
+diff --git a/trainworld/app/src/game/types.ts b/trainworld/app/src/game/types.ts
+index 709be00..ca5ed52 100644
+--- a/trainworld/app/src/game/types.ts
++++ b/trainworld/app/src/game/types.ts
+@@ -196,6 +196,8 @@ export interface KeepInput {
+   x: number;
+   y: number;
+   name: string;
++  /** MOD (signal station): nobody boards or gets off there; its name may be "" */
++  signal?: boolean;
+ }
+ 
+ /** A station building as the track model lists it (T-2217, `TrackApi.buildings_info`). */
+diff --git a/trainworld/app/src/game/upgrades.ts b/trainworld/app/src/game/upgrades.ts
+index 0702b7d..708b4c2 100644
+--- a/trainworld/app/src/game/upgrades.ts
++++ b/trainworld/app/src/game/upgrades.ts
+@@ -12,6 +12,9 @@ export const IN_BUILDING = 16;
+ /** Set on BRT stations in demand's snapshot only (T-3378, `upgrades::BRT_STATION`): a wait there counts as in a
+  * waiting room, and it takes a tram stop's slot among a home's nearest stations. */
+ export const BRT_STATION = 32;
++/** MOD (signal station, `upgrades::SIGNAL`): nobody boards or gets off here, on any line. Free, so it is no entry of
++ * `UPGRADE_TEXT`: its own button (ui/inspector/StationUpgrades.tsx). */
++export const SIGNAL = 128;
+ 
+ export interface UpgradeText {
+   bit: number;
+diff --git a/trainworld/app/src/game/world.ts b/trainworld/app/src/game/world.ts
+index d050345..64283ed 100644
+--- a/trainworld/app/src/game/world.ts
++++ b/trainworld/app/src/game/world.ts
+@@ -1017,7 +1017,7 @@ function namedBus(w: WorldView, b: NonNullable<LineStats["bus"]>, plain: string)
+     if (w.save.keeps) {
+       const rk = KEEP_M * groundScale(p.y) * 1.1;
+       for (const k of w.save.keeps) {
+-        if (Math.abs(k.x - p.x) > rk || Math.abs(k.y - p.y) > rk) continue;
++        if (!k.name || Math.abs(k.x - p.x) > rk || Math.abs(k.y - p.y) > rk) continue;
+         const d = groundDist(k.x, k.y, p.x, p.y);
+         if (d <= away) { away = d; kept = k.name; }
+       }
+diff --git a/trainworld/app/src/i18n/context.json b/trainworld/app/src/i18n/context.json
+index d6dcb31..4c724b2 100644
+--- a/trainworld/app/src/i18n/context.json
++++ b/trainworld/app/src/i18n/context.json
+@@ -373,6 +373,8 @@
+   "busStopInspector.lines": "Grey line under a bus stop panel's title: how many bus and train lines stop at this place (riders change between them with no walk). count: 2.",
+   "busStopInspector.atStation": "Button under a bus stop panel's title, opening the train station riders change at with no walk. name: a station name, e.g. Church Av.",
+   "busStopInspector.onFoot": "Heading in a bus stop panel over the stops and stations of other lines a short walk away (up to 300 m), each with its walking distance.",
++  "busStopInspector.signal": "Toggle button in a bus stop panel: nobody boards or gets off at this stop.",
++  "busStopInspector.signalDoes": "Hover of busStopInspector.signal.",
+   "capacityKinds.trackName": "Names a full resource (track) in the Trouble list, before \"at\"/\"near\" and a place: \"Track at 94% of capacity\".",
+   "capacityKinds.trackShort": "Names a full resource (track) in the hover of its dot on the map, lowercase: \"track at 81% of capacity\".",
+   "capacityKinds.trackTitle": "Heads the alert about a full resource (track), where capacityKinds.fullAt or fullNear fills in the place: \"Track near Canal St is full\".",
+@@ -2250,6 +2252,8 @@
+   "stationUpgrades.passageSaves": "A line added to the passage button's hover at a BRT station, after what the passage does: a transfer through a passage takes one minute less than one without.",
+   "stationUpgrades.removed": "Notice after removing an upgrade from a built station. name: the upgrade; station: the station's name.",
+   "stationUpgrades.someAct": "Last line of an upgrade button hover in a complex view, for an upgrade built at only some stations or none. some: true when some stations have it already; have: how many do; count: stations in the complex; missing: stations that lack it; blueprint: true when nothing in the complex is built yet.",
++  "stationUpgrades.signal": "Toggle button in a station, port or airport view: an operational station (signal station) where nobody boards or gets off.",
++  "stationUpgrades.signalDoes": "Hover of stationUpgrades.signal.",
+   "statusTag.behind": "Small tag on the map's top row when the trip figures are older than the player's last changes. count: whole game days, e.g. 2.",
+   "statusTag.calculatingAfterChange": "Small tag on the map's top row while the trips are recalculated after the player built something.",
+   "statusTag.calculatingCities": "Small tag on the map's top row while the trips of several cities are worked out. count: 3 or more.",
+diff --git a/trainworld/app/src/i18n/messages/en.json b/trainworld/app/src/i18n/messages/en.json
+index 10f2c31..2aba97e 100644
+--- a/trainworld/app/src/i18n/messages/en.json
++++ b/trainworld/app/src/i18n/messages/en.json
+@@ -366,6 +366,8 @@
+   "busStopInspector.lines": "{count, plural, one {# line stops here} other {# lines stop here}}",
+   "busStopInspector.atStation": "At {name}",
+   "busStopInspector.onFoot": "Change on foot",
++  "busStopInspector.signal": "No passengers",
++  "busStopInspector.signalDoes": "Buses pass this stop without stopping, and nobody boards or gets off here.",
+   "capacityKinds.trackName": "Track",
+   "capacityKinds.trackShort": "track",
+   "capacityKinds.trackTitle": "Track",
+@@ -2249,6 +2251,8 @@
+   "stationUpgrades.passageSaves": "Saves 1 minute on transfers",
+   "stationUpgrades.removed": "{name} removed from {station}. Nothing is refunded.",
+   "stationUpgrades.someAct": "{some, select, true {{have} of {count, plural, one {# station} other {# stations}} have one. Click to build it at the other {missing}{blueprint, select, true { in the blueprint} other {}}} other {Click to build it for all {count, plural, one {# station} other {# stations}}{blueprint, select, true { in the blueprint} other {}}}}",
++  "stationUpgrades.signal": "Signal station (no passengers)",
++  "stationUpgrades.signalDoes": "Nobody boards, gets off or changes here, on any line. Trains stop only to pass, be passed or wait; buses and boats run past.",
+   "statusTag.behind": "{count, plural, one {Calculation # day behind} other {Calculation # days behind}}",
+   "statusTag.calculatingAfterChange": "Calculating trips after your change…",
+   "statusTag.calculatingCities": "Calculating trips in {count} cities…",
+diff --git a/trainworld/app/src/i18n/messages/ja.json b/trainworld/app/src/i18n/messages/ja.json
+index a8f089d..665301b 100644
+--- a/trainworld/app/src/i18n/messages/ja.json
++++ b/trainworld/app/src/i18n/messages/ja.json
+@@ -383,6 +383,8 @@
+   "busStopInspector.atStation": "{name}に接続",
+   "busStopInspector.lines": "{count, plural, other {#路線が停車}}",
+   "busStopInspector.onFoot": "徒歩で乗り換え",
++  "busStopInspector.signal": "乗降なし",
++  "busStopInspector.signalDoes": "バスはこの停留所を通過します。乗客は乗り降りできません。",
+   "capacityKinds.flatCause": "{vehicle, select, tram {一方の経路のトラムは、もう一方の経路が空くのを待ちます。} other {一方の経路の列車は、もう一方の経路が空くのを待ちます。}}",
+   "capacityKinds.flatFix": "対策: 線路を異なる高さで交差させる",
+   "capacityKinds.flatHelp": "一方の線路を、もう一方の上か下に通してください。",
+@@ -2363,6 +2365,8 @@
+   "stationUpgrades.passageTip": "連絡通路\n{distance}以内にある2つの駅をひとつの乗換駅にまとめ、乗り換えられるようにします。\n費用：長さに応じて{range}\n維持費：1日{upkeep}\n{picking, select, true {地図上でもう1つの駅をクリック、またはここをクリックで中止します。} other {クリックして、地図上でもう1つの駅をクリックします。}}",
+   "stationUpgrades.removed": "{station}から{name}を撤去しました。建設費は戻りません。",
+   "stationUpgrades.someAct": "{some, select, true {{count, plural, other {#駅}}のうち{have}駅にあります。クリックで残りの{missing}駅にも{blueprint, select, true {計画として} other {}}建設} other {クリックで全{count, plural, other {#駅}}に{blueprint, select, true {計画として} other {}}建設}}",
++  "stationUpgrades.signal": "信号場（乗降なし）",
++  "stationUpgrades.signalDoes": "どの路線でも乗降・乗り換えができなくなります。列車は待避や行き違いなど必要なときだけ停車し、船・飛行機・バスは通過します。",
+   "stationsTab.apart": "駅を個別に表示",
+   "stationsTab.footer": "{scoped, select, true {{shown}/{total}駅、{what}} other {{count, plural, other {#駅}}、{what}}}",
+   "stationsTab.name": "名前",
+diff --git a/trainworld/app/src/ui/inspector/BusStopInspector.tsx b/trainworld/app/src/ui/inspector/BusStopInspector.tsx
+index e2f0995..af355ed 100644
+--- a/trainworld/app/src/ui/inspector/BusStopInspector.tsx
++++ b/trainworld/app/src/ui/inspector/BusStopInspector.tsx
+@@ -6,6 +6,7 @@
+ import { effect } from "@preact/signals";
+ import { t } from "../../i18n";
+ import { busPlaces, groundM, type BusPlace, type BusPlaces } from "../../game/busLinks";
++import { groundDist } from "../../game/coords";
+ import { count, length } from "../../game/format";
+ import type { LineInput, WorldView } from "../../game/types";
+ import { selection } from "../../game/ui";
+@@ -88,7 +89,10 @@ export function BusStopInspector({ stop, at }: { stop: string; at: [number, numb
+   const walks = pl.walks.slice(0, WALKS_SHOWN);
+   // T-4080: the name goes to the kept stop this place has, else a new one at this stop (its own place: the named stop stays, its neighbours on an automatic line can be laid out again)
+   const here = busStopsById(w).get(stop);
+-  const rename = (n: string) => edit({ op: "renameBusStop", stops: [me.id, ...pl.stops.filter((s) => s.station < 0 && s.id !== me.id).map((s) => s.id)], x: here?.x ?? 0, y: here?.y ?? 0, name: n }).then((a) => a.ok);
++  const stopsHere = [me.id, ...pl.stops.filter((s) => s.station < 0 && s.id !== me.id).map((s) => s.id)];
++  // MOD (signal station): a kept stop that takes no riders within `bus::KEEP_M` (50 ground m) of this stop
++  const shut = !!here && !!w.save.keeps?.some((k) => k.signal && groundDist(k.x, k.y, here.x, here.y) <= 50);
++  const rename = (n: string) => edit({ op: "renameBusStop", stops: stopsHere, x: here?.x ?? 0, y: here?.y ?? 0, name: n }).then((a) => a.ok);
+   return (
+     <>
+       <div class="title">
+@@ -110,6 +114,10 @@ export function BusStopInspector({ stop, at }: { stop: string; at: [number, numb
+         </div>
+       )}
+       <Built built={me.built} />
++      <button class={"btn" + (shut ? " on" : "")} aria-pressed={shut} data-tip={t("busStopInspector.signalDoes")} disabled={!here}
++        onClick={() => void edit({ op: "busStopSignal", stops: stopsHere, x: here?.x ?? 0, y: here?.y ?? 0, on: !shut })}>
++        {t("busStopInspector.signal")}
++      </button>
+       <div class="h">{t("stationInspector.lines")}{known && <span class="right muted small">{t("cityDetails.boardingsToday")}</span>}</div>
+       <ul class="rows pick">
+         {lines.map((l) => {
+diff --git a/trainworld/app/src/ui/inspector/StationUpgrades.tsx b/trainworld/app/src/ui/inspector/StationUpgrades.tsx
+index 84339c3..38a95cd 100644
+--- a/trainworld/app/src/ui/inspector/StationUpgrades.tsx
++++ b/trainworld/app/src/ui/inspector/StationUpgrades.tsx
+@@ -14,7 +14,7 @@ import { t } from "../../i18n";
+ import { live } from "../../map/live";
+ import { cancelLink, linking, linksAmong, startLink } from "../../game/links";
+ import type { StationInput } from "../../game/types";
+-import { hasUpgrade, PASSAGE_BASE, PASSAGE_PER_KM, UPGRADE, UPGRADE_BITS, UPGRADE_TEXT, upgradeUpkeep, type UpgradeText } from "../../game/upgrades";
++import { hasUpgrade, PASSAGE_BASE, PASSAGE_PER_KM, UPGRADE, UPGRADE_BITS, UPGRADE_TEXT, SIGNAL, upgradeUpkeep, type UpgradeText } from "../../game/upgrades";
+ import { moneyState } from "../../game/money";
+ import { edit, say, stationsById, world } from "../../game/world";
+ import { useClockQuery } from "../useClockQuery";
+@@ -63,6 +63,7 @@ export function StationUpgrades({ s, members }: { s: StationInput; members?: str
+   // T-2308: a station building is its members' waiting room (T-2276), so one bought there adds nothing
+   const housed = inBuilding([s.id]);
+   return (
++    <>
+     <div class="upgrades" role="group" aria-label={t("stationUpgrades.group")}>
+       {/* T-3332: a one-track station has no terminal and no passing tracks */}
+       {/* T-3574: a tram stop takes the terminal and passing tracks as a rail station does; T-4247: and park and ride */}
+@@ -74,6 +75,19 @@ export function StationUpgrades({ s, members }: { s: StationInput; members?: str
+       {!s.port && <PassageButton s={s} />}
+       {!s.tram && !s.port && !s.brt && <BuildingButton s={s} />}
+     </div>
++    <SignalButton s={s} />
++    </>
++  );
++}
++
++/** MOD (signal station): whether the station, port or airport takes riders. Free and undoable. */
++function SignalButton({ s }: { s: StationInput }) {
++  const on = hasUpgrade(s.upgrades, SIGNAL);
++  return (
++    <button class={"btn" + (on ? " on" : "")} aria-pressed={on} data-tip={t("stationUpgrades.signalDoes")}
++      onClick={() => void edit({ op: "stationUpgrade", nodes: [s.num], bit: SIGNAL, on: !on })}>
++      {t("stationUpgrades.signal")}
++    </button>
+   );
+ }
+ 
+diff --git a/trainworld/app/src/workers/clockDemand.ts b/trainworld/app/src/workers/clockDemand.ts
+index d87c8dc..1100bb5 100644
+--- a/trainworld/app/src/workers/clockDemand.ts
++++ b/trainworld/app/src/workers/clockDemand.ts
+@@ -315,16 +315,22 @@ export function renameBusStop(a: TrackApi, stops: number[], x: number, y: number
+   const id = stops.map((s) => a.bus_stop_keep(s)).find((k) => k !== NO_KEEP);
+   return a.name_keep(id ?? NO_KEEP, x, y, name);
+ }
++/** MOD (signal station): let nobody board or get off at a bus stop, or everybody again; its kept stop as `renameBusStop`
++ * finds it. */
++export function setBusStopSignal(a: TrackApi, stops: number[], x: number, y: number, on: boolean): number {
++  const id = stops.map((s) => a.bus_stop_keep(s)).find((k) => k !== NO_KEEP);
++  return a.set_keep_signal(id ?? NO_KEEP, x, y, on);
++}
+ let keepsRead: { epoch: number; list: KeepInput[] } | null = null;
+-/** T-4080: the kept stops that have a name, read again when the sim says the kept stops changed (`keep_epoch`, which a load
++/** T-4080: the kept stops that have a name (MOD: or take no riders), read again when the sim says the kept stops changed (`keep_epoch`, which a load
+  * starts over: `forgetKeeps`) */
+ export function namedKeeps(a: TrackApi): KeepInput[] {
+   const epoch = a.keep_epoch();
+   if (keepsRead?.epoch === epoch) return keepsRead.list;
+   const flat = a.keeps(), list: KeepInput[] = [];
+   for (let k = 0; k + 2 < flat.length; k += 3) {
+-    const name = a.keep_name(flat[k]);
+-    if (name) list.push({ id: flat[k], x: flat[k + 1], y: flat[k + 2], name });
++    const name = a.keep_name(flat[k]), signal = a.keep_signal(flat[k]);
++    if (name || signal) list.push({ id: flat[k], x: flat[k + 1], y: flat[k + 2], name, ...(signal ? { signal } : {}) });
+   }
+   keepsRead = { epoch, list };
+   return list;
+diff --git a/trainworld/app/src/workers/clockEdits.ts b/trainworld/app/src/workers/clockEdits.ts
+index 62314a8..0c13280 100644
+--- a/trainworld/app/src/workers/clockEdits.ts
++++ b/trainworld/app/src/workers/clockEdits.ts
+@@ -11,7 +11,7 @@ import { FARE_BASELINE, FARE_E, keepOwn } from "../game/income";
+ import { type SaveHeader } from "./saveFile";
+ import type { EditOp, PaidFor, PiInput, RouteAsk, RouteEnd, StationAt } from "./protocol";
+ import { saves } from "./slots";
+-import { addPorts, newLineRows, newLineWeekends, nextBusName, renameBusStop, renameComplex, renameStation, renameStations } from "./clockDemand";
++import { addPorts, newLineRows, newLineWeekends, nextBusName, renameBusStop, setBusStopSignal, renameComplex, renameStation, renameStations } from "./clockDemand";
+ import { cityFares, setLineFare } from "./clockFares";
+ import { stateRows } from "./clockMain";
+ import { settleOwedNow } from "./clockFollowUp";
+@@ -243,6 +243,8 @@ function applyInner(op: EditOp): Applied {
+       return { r: renameStations(a, op.nodes, op.names) };
+     case "renameBusStop":
+       return { r: renameBusStop(a, op.stops, op.x, op.y, op.name) };
++    case "busStopSignal":
++      return { r: setBusStopSignal(a, op.stops, op.x, op.y, op.on) };
+     case "bindStation":
+       return { r: a.set_station_bound(op.node, op.bound) };
+     case "bindAll":
+diff --git a/trainworld/app/src/workers/protocol.ts b/trainworld/app/src/workers/protocol.ts
+index eadb722..822689d 100644
+--- a/trainworld/app/src/workers/protocol.ts
++++ b/trainworld/app/src/workers/protocol.ts
+@@ -121,6 +121,7 @@ export type EditOp =
+   /** T-4080: name a bus stop (empty: clear it). `stops` are its place's plain stops, its own first; the name goes to the first
+    * one with a kept stop, else to a new one at (x, y), the first stop's place. */
+   | { op: "renameBusStop"; stops: number[]; x: number; y: number; name: string }
++  | { op: "busStopSignal"; stops: number[]; x: number; y: number; on: boolean }
+   /** T-3759: rename the complex station `node` is in (its unbound stations keep their names) */
+   | { op: "renameComplex"; node: NodeId; name: string }
+   /** T-3759: bind a station to its complex's name, or unbind it */
+diff --git a/trainworld/app/src/workers/saveFile.ts b/trainworld/app/src/workers/saveFile.ts
+index 18bc141..5c73335 100644
+--- a/trainworld/app/src/workers/saveFile.ts
++++ b/trainworld/app/src/workers/saveFile.ts
+@@ -28,7 +28,7 @@ export const SAVE_MAGIC = "TWG1";
+ export const SAVE_FORMAT = 1;
+ /** T-4014: this build's save level, sim/src/track/save.rs `LEVEL` (a Rust test there pins this line to it), here so
+  * both threads can refuse a newer save without the track model. */
+-export const SAVE_LEVEL = 44;
++export const SAVE_LEVEL = 45;
+ /** SPEC 8: a new game starts on day 1 at 07:00 (game seconds). */
+ export const START_CLOCK = 86400 + 7 * 3600;
+ /** SPEC 6.4: US$10B to start (T-2271), in US$M; a sandbox's money since the start is the cash minus this (T-728). */
+diff --git a/trainworld/sim/src/demand/kernel/access.rs b/trainworld/sim/src/demand/kernel/access.rs
+index e11f67c..867593a 100644
+--- a/trainworld/sim/src/demand/kernel/access.rs
++++ b/trainworld/sim/src/demand/kernel/access.rs
+@@ -213,7 +213,8 @@ pub fn build_access(city: &City, net: &Network, p: &Params) -> Access {
+     let cut2 = cut * cut;
+     for s in 0..net.n_stations() {
+         // a bus stop is reached through its corridor only (T-1464)
+-        if net.bus_only(s) {
++        // MOD (signal station): nobody walks to one, so it takes no place among a home's nearest stations
++        if net.bus_only(s) || net.ups(s) & crate::track::upgrades::SIGNAL != 0 {
+             continue;
+         }
+         let (sx, sy) = (net.st_x[s], net.st_y[s]);
+diff --git a/trainworld/sim/src/track/bus.rs b/trainworld/sim/src/track/bus.rs
+index 31cad82..337cc88 100644
+--- a/trainworld/sim/src/track/bus.rs
++++ b/trainworld/sim/src/track/bus.rs
+@@ -740,7 +740,9 @@ pub fn plan_by(net: &Network, l: u32, pts: &[[f64; 2]], kinds: &[u8], built_only
+     }
+     // In automatic mode, include rail-linked stops when finding neighboring stops.
+     // Riders reach those stops through the station's walking access.
+-    let boundaries: Vec<usize> = (0..stops.len()).filter(|&k| !spaced || stops[k].station.is_none()).collect();
++    // MOD (signal station): a stop set to take no riders serves no homes, and its neighbours serve its stretch
++    let shut = |s: &BusStop| s.station.is_none() && s.keep.and_then(|k| net.keep(k)).is_some_and(|k| k.signal);
++    let boundaries: Vec<usize> = (0..stops.len()).filter(|&k| (!spaced || stops[k].station.is_none()) && !shut(&stops[k])).collect();
+     for (j, &k) in boundaries.iter().enumerate() {
+         if stops[k].station.is_some() {
+             continue;
+@@ -967,20 +969,26 @@ fn main_bus_kmh_at(car: f64, trunk: bool, lane: f64) -> f64 {
+ /// point of `street` (ascending) inside a hop: the hop's time stays what `pace` gives, the bus running faster
+ /// between the stands.
+ pub fn profile(stop_s: &[f64], dwell: &[f64], street: &[f64], pace: &Pace) -> Profile {
+-    run_profile(stop_s, dwell, &[], street, pace, false)
++    run_profile(stop_s, dwell, &[], &[], street, pace, false)
+ }
+ 
+ /// The trip of a line with its own spacing (T-2885): each hop is `Pace::hop_time`, and the bus
+ /// stands `STREET_DWELL_S` inside it at each stop with no dwell of its own.
+ pub fn spaced_profile(stop_s: &[f64], dwell: &[f64], pace: &Pace) -> Profile {
+-    run_profile(stop_s, dwell, &[], &[], pace, true)
++    run_profile(stop_s, dwell, &[], &[], &[], pace, true)
+ }
+ 
+ /// T-3378: `profile` or (`spaced`) `spaced_profile` where the stop at each of `stop_s` costs `cut[i]` seconds
+ /// less than `streets::BUS_STOP_S` (a BRT line at a BRT station), taken off the hop arriving there; where it
+ /// stands no dwell, it stands what its stop costs inside the hop, as a spaced line's stop does.
+ pub fn profile_cut(stop_s: &[f64], dwell: &[f64], cut: &[f64], street: &[f64], pace: &Pace, spaced: bool) -> Profile {
+-    run_profile(stop_s, dwell, cut, if spaced { &[] } else { street }, pace, spaced)
++    run_profile(stop_s, dwell, cut, &[], if spaced { &[] } else { street }, pace, spaced)
++}
++
++/// MOD (signal station): `profile_cut` with `saved[i]` seconds more off the hop arriving at stop `i`, for the stops it
++/// runs past on the way.
++pub fn profile_past(stop_s: &[f64], dwell: &[f64], cut: &[f64], saved: &[f64], street: &[f64], pace: &Pace, spaced: bool) -> Profile {
++    run_profile(stop_s, dwell, cut, saved, if spaced { &[] } else { street }, pace, spaced)
+ }
+ 
+ /// A city bus's speeding up and braking, m/s^2.
+@@ -1006,7 +1014,7 @@ fn ramp(out: &mut Vec<Phase>, t: f64, s0: f64, d: f64, dur: f64) {
+     out.push(Phase { t: t + dur - v / a, s: s0 + d - r, v, a: -a });
+ }
+ 
+-fn run_profile(stop_s: &[f64], dwell: &[f64], cut: &[f64], street: &[f64], pace: &Pace, spaced: bool) -> Profile {
++fn run_profile(stop_s: &[f64], dwell: &[f64], cut: &[f64], saved: &[f64], street: &[f64], pace: &Pace, spaced: bool) -> Profile {
+     let n = stop_s.len();
+     let mut p = Profile::default();
+     if n < 2 {
+@@ -1019,7 +1027,7 @@ fn run_profile(stop_s: &[f64], dwell: &[f64], cut: &[f64], street: &[f64], pace:
+         let mut run = if spaced { pace.hop_time(stop_s[i], stop_s[i + 1]) } else { pace.auto_time(stop_s[i], stop_s[i + 1]) };
+         let c = cut.get(i + 1).copied().unwrap_or(0.0).clamp(0.0, BUS_STOP_S);
+         // half the hop at least stays moving, however short
+-        run = (run - c).max(0.5 * run);
++        run = (run - c - saved.get(i + 1).copied().unwrap_or(0.0)).max(0.5 * run);
+         let d = (stop_s[i + 1] - stop_s[i]).max(0.0);
+         let mut own_stand = 0.0;
+         if i + 1 < n - 1 && dwell.get(i + 1).copied().unwrap_or(0.0) <= 0.0 {
+diff --git a/trainworld/sim/src/track/bus/keep.rs b/trainworld/sim/src/track/bus/keep.rs
+index fa8aef8..d3341a4 100644
+--- a/trainworld/sim/src/track/bus/keep.rs
++++ b/trainworld/sim/src/track/bus/keep.rs
+@@ -30,6 +30,8 @@ pub struct KeptStop {
+     pub y: f64,
+     pub name: String,
+     pub links: Vec<KeepLink>,
++    /// MOD (signal station): buses stop here and nobody boards or gets off. Saved in `LSK1`.
++    pub signal: bool,
+ }
+ 
+ /// The kept stops within `KEEP_M` of a route, once per pass (`Poly::project_passes`, as stations): (road m along
+diff --git a/trainworld/sim/src/track/capacity.rs b/trainworld/sim/src/track/capacity.rs
+index bdb0d25..49a0d3e 100644
+--- a/trainworld/sim/src/track/capacity.rs
++++ b/trainworld/sim/src/track/capacity.rs
+@@ -648,7 +648,9 @@ fn build_nodes(net: &Network, lines: &[LineSvc], cand: &[u32], in_n: &dyn Fn(u32
+                     // T-2231: passing tracks give each direction two platform tracks, a stop pooled
+                     // over them, and a train that does not stop runs past on its own track
+                     let passing = overtake::passing_at(net, n);
+-                    let (stop, at, occ) = match run.stop_idx.iter().position(|&s| s as usize == k) {
++                    // MOD (signal station): a train runs through one, so it loads the platform as a passing train does,
++                    // and any wait there is where the delay falls, not a stand at every call
++                    let (stop, at, occ) = match run.stop_idx.iter().position(|&s| s as usize == k).filter(|&j| !run.signal(j)) {
+                         Some(j) => (j as i32, run.stop_s[j], if passing { (dwell + net.node_margin_s(n as u32)) / 2.0 } else { dwell + net.node_margin_s(n as u32) }),
+                         None => (-1, run.node_s[k] - hold_back(lines, l), PASSING_S),
+                     };
+diff --git a/trainworld/sim/src/track/net.rs b/trainworld/sim/src/track/net.rs
+index de78142..a15e1c8 100644
+--- a/trainworld/sim/src/track/net.rs
++++ b/trainworld/sim/src/track/net.rs
+@@ -209,6 +209,8 @@ pub const DAY_UNKNOWN: u32 = 1;
+ pub const BOARD_ONLY: u8 = 1;
+ /// T-4013: a stop where riders only get off: nobody boards there.
+ pub const ALIGHT_ONLY: u8 = 2;
++/// MOD (signal station): a stop where nobody boards or gets off (`Network::stop_access`), never in `LineData::only`.
++pub const NO_RIDERS: u8 = 3;
+ 
+ /// The earlier of two build days, a day still unset (0) losing to any other.
+ pub fn earliest_day(a: u32, b: u32) -> u32 {
+diff --git a/trainworld/sim/src/track/net/keeps.rs b/trainworld/sim/src/track/net/keeps.rs
+index 001fb61..bf189e3 100644
+--- a/trainworld/sim/src/track/net/keeps.rs
++++ b/trainworld/sim/src/track/net/keeps.rs
+@@ -50,7 +50,8 @@ impl Network {
+                 }
+                 self.keep_free.retain(|&k| k != id);
+                 match &old {
+-                    Some(o) if (o.x, o.y) == (d.x, d.y) => {}
++                    // MOD (signal station): taking no riders places the lines again, for their stops' catchments
++                    Some(o) if (o.x, o.y) == (d.x, d.y) && o.signal == d.signal => {}
+                     Some(o) => self.touch.keeps.extend([[o.x, o.y], [d.x, d.y]]),
+                     None => self.touch.keeps.push([d.x, d.y]),
+                 }
+@@ -109,7 +110,7 @@ impl Network {
+             for p in self.keeps.iter_mut().flatten() {
+                 p.links.retain(|l| !matches!(l, KeepLink::Keep(k) if gone.contains(k)));
+             }
+-            gone = self.keep_ids().filter(|&k| self.keep(k).is_some_and(|p| p.name.trim().is_empty()) && self.keep_links(k).is_empty()).collect();
++            gone = self.keep_ids().filter(|&k| self.keep(k).is_some_and(|p| p.name.trim().is_empty() && !p.signal) && self.keep_links(k).is_empty()).collect();
+             if gone.is_empty() {
+                 return held_gone;
+             }
+diff --git a/trainworld/sim/src/track/net/stations.rs b/trainworld/sim/src/track/net/stations.rs
+index b6ea787..188d609 100644
+--- a/trainworld/sim/src/track/net/stations.rs
++++ b/trainworld/sim/src/track/net/stations.rs
+@@ -154,7 +154,7 @@ impl Network {
+         if let Some(b) = self.node_berth[i] {
+             // a port's landing is on the shore, which the coarse masks may call water
+             // T-3419: a waiting room is the one upgrade a port takes
+-            if self.node_ports[i].n > 0 || self.node_upgrades[i] & !super::upgrades::WAITING_ROOM != 0 || self.node_level[i] != 0 {
++            if self.node_ports[i].n > 0 || self.node_upgrades[i] & !(super::upgrades::WAITING_ROOM | super::upgrades::SIGNAL) != 0 || self.node_level[i] != 0 {
+                 out.push(Issue::NotAtPort { node: n });
+             }
+             if !super::ferry::berth_ok(self, [self.node_x[i], self.node_y[i]], b) {
+@@ -165,7 +165,7 @@ impl Network {
+         if let Some(h) = self.node_road[i] {
+             // T-3378: beside a road (the app's test; a road on a bridge stands over water); park and ride from an older
+             // save still loads
+-            if self.node_ports[i].n > 0 || self.node_upgrades[i] & !super::upgrades::PARK_RIDE != 0 || self.node_level[i] != 0 || !h.is_finite() {
++            if self.node_ports[i].n > 0 || self.node_upgrades[i] & !(super::upgrades::PARK_RIDE | super::upgrades::SIGNAL) != 0 || self.node_level[i] != 0 || !h.is_finite() {
+                 out.push(Issue::NotAtBrtStation { node: n });
+             }
+             return;
+diff --git a/trainworld/sim/src/track/net/store.rs b/trainworld/sim/src/track/net/store.rs
+index ba5011d..6985518 100644
+--- a/trainworld/sim/src/track/net/store.rs
++++ b/trainworld/sim/src/track/net/store.rs
+@@ -836,6 +836,14 @@ impl Network {
+     pub fn stop_only(&self, l: u32, s: u32) -> u8 {
+         self.line_only(l).iter().find(|x| x.0 == s).map_or(0, |x| x.1)
+     }
++    /// MOD (signal station): whether station `n` takes no riders (`upgrades::SIGNAL`).
++    pub fn is_signal(&self, n: u32) -> bool {
++        self.is_station(n) && self.node_upgrades[n as usize] & super::super::upgrades::SIGNAL != 0
++    }
++    /// MOD (signal station): `stop_only` as the service runs it: `NO_RIDERS` at a signal station, on every line.
++    pub fn stop_access(&self, l: u32, s: u32) -> u8 {
++        if self.is_signal(s) { super::NO_RIDERS } else { self.stop_only(l, s) }
++    }
+     pub fn lines_on_edge(&self, e: u32) -> &[u32] {
+         let i = e as usize;
+         if i + 1 >= self.edge_lines_off.len() {
+diff --git a/trainworld/sim/src/track/save.rs b/trainworld/sim/src/track/save.rs
+index 861b563..bd02aac 100644
+--- a/trainworld/sim/src/track/save.rs
++++ b/trainworld/sim/src/track/save.rs
+@@ -119,6 +119,8 @@ use super::bus::keep::{KeepLink, KeptStop};
+ /// A trailing `LBO1` block (T-4013, level 38) gives the lines with boarding-only or getting-off-only stops
+ /// (`LineData::only`): count, then per line its index, its count and per stop its place in the line's stops and
+ /// its kind (1 boarding only, 2 getting off only); without it every stop lets riders on and off.
++/// MOD (signal station, level 45): node flag bit 11 is a station that takes no riders (`upgrades::SIGNAL`), and a
++/// trailing `LSK1` block, after `LTT2`, gives the kept bus stops that take none: count, then indices into `LBK1`'s.
+ const MAGIC: &[u8; 4] = b"TWT4";
+ /// TWT5 (T-125) is TWT4 byte for byte except that the metres are in the Lambert conformal world
+ /// frame (`frame.rs`). TWT4 and older are always the legacy equirectangular frame, and a network
+@@ -131,13 +133,13 @@ const MAGIC_TWT6: &[u8; 4] = b"TWT6";
+ 
+ /// T-1826: the trailing blocks this build reads, in the order they are written. A block it does not
+ /// know stops the decoder, which then reports the bytes left over (`decode_read`).
+-pub const BLOCKS: [&[u8; 4]; 46] = [b"LUI1", b"LNK1", b"LAU1", b"LHS1", b"LBS1", b"LBS2", b"LRT1", b"LGR1", b"LGL1", b"LOR1", b"LPH1", b"LSP1", b"LFR1", b"LFR2", b"LFR3", b"BLD1", b"LBD1", b"LBP1", b"LHO1", b"LMN1", b"LBH1", b"LOW1", b"LSL1", b"LPC1", b"LTW1", b"LPS1", b"LWE1", b"LOS1", b"LPD1", b"LHR1", b"LFZ1", b"LSN1", b"LFD1", b"LGN1", b"LRA1", b"LWP1", b"LFB1", b"LBR1", b"LBT1", b"LBQ1", b"LBO1", b"LBE1", b"LBK1", b"LAP1", b"LTT1", b"LTT2"];
++pub const BLOCKS: [&[u8; 4]; 47] = [b"LUI1", b"LNK1", b"LAU1", b"LHS1", b"LBS1", b"LBS2", b"LRT1", b"LGR1", b"LGL1", b"LOR1", b"LPH1", b"LSP1", b"LFR1", b"LFR2", b"LFR3", b"BLD1", b"LBD1", b"LBP1", b"LHO1", b"LMN1", b"LBH1", b"LOW1", b"LSL1", b"LPC1", b"LTW1", b"LPS1", b"LWE1", b"LOS1", b"LPD1", b"LHR1", b"LFZ1", b"LSN1", b"LFD1", b"LGN1", b"LRA1", b"LWP1", b"LFB1", b"LBR1", b"LBT1", b"LBQ1", b"LBO1", b"LBE1", b"LBK1", b"LAP1", b"LTT1", b"LTT2", b"LSK1"];
+ /// T-1826: the save level this build writes into the game header (`level`) and reads up to. Raised
+ /// with every new block, every new field inside a header field (a new top-level header field is seen
+ /// as unknown on its own) and every new meaning of existing bytes, so an older build knows a newer
+ /// save even when it has nothing left over, and refuses to open it (T-4014). Saves from before it have none, read
+ /// as 0. The app keeps a copy (`SAVE_LEVEL`, app/src/workers/saveFile.ts; `the_app_knows_this_level`).
+-pub const LEVEL: u32 = 44;
++pub const LEVEL: u32 = 45;
+ /// T-3759: the last level from before stations could be unbound from their complex's name; a typed
+ /// station there showed its own name, so loading one makes such a station unbound (the app's pass).
+ pub const OLD_BOUND_NAMES: u32 = 26;
+@@ -882,7 +884,7 @@ pub fn encode(net: &Network) -> Vec<u8> {
+     }
+     // T-4080: after LBE1, only where there are kept bus stops; one with no name and no connection that holds (its
+     // station removed) is not kept past the session
+-    let keeps: Vec<u32> = net.keep_ids().filter(|&k| net.keep(k).is_some_and(|p| !p.name.trim().is_empty()) || !net.keep_links(k).is_empty()).collect();
++    let keeps: Vec<u32> = net.keep_ids().filter(|&k| net.keep(k).is_some_and(|p| !p.name.trim().is_empty() || p.signal) || !net.keep_links(k).is_empty()).collect();
+     if !keeps.is_empty() {
+         w.0.extend_from_slice(b"LBK1");
+         w.u(keeps.len() as u64);
+@@ -941,6 +943,13 @@ pub fn encode(net: &Network) -> Vec<u8> {
+             }
+         }
+     }
++    // MOD (signal station): after LTT2, only where some kept bus stop takes no riders
++    let shut: Vec<usize> = keeps.iter().enumerate().filter(|(_, &k)| net.keep(k).is_some_and(|p| p.signal)).map(|(i, _)| i).collect();
++    if !shut.is_empty() {
++        w.0.extend_from_slice(b"LSK1");
++        w.u(shut.len() as u64);
++        for i in shut { w.u(i as u64); }
++    }
+     w.0
+ }
+ 
+@@ -1670,7 +1679,7 @@ fn decode_read_at(bytes: &[u8], level: u32) -> Result<(Network, usize), String>
+                 };
+                 if !links.contains(&l) { links.push(l); }
+             }
+-            keeps.push(KeptStop { x, y, name, links });
++            keeps.push(KeptStop { x, y, name, links, signal: false });
+         }
+         for (k, p) in keeps.into_iter().enumerate() {
+             // outside the world (a frame conversion can do it): skipped, as other blocks skip a bad entry
+@@ -1722,6 +1731,14 @@ fn decode_read_at(bytes: &[u8], level: u32) -> Result<(Network, usize), String>
+             }
+         }
+     }
++    if r.0.get(r.1..r.1 + 4) == Some(b"LSK1") {
++        r.1 += 4;
++        for _ in 0..r.u()? {
++            // `LBK1`'s kept stops took the ids 0.. in its order
++            let i = r.u()? as usize;
++            if let Some(Some(k)) = net.keeps.get_mut(i) { k.signal = true; }
++        }
++    }
+     for l in manual {
+         fold_manual(&mut net, l);
+     }
+@@ -1980,7 +1997,7 @@ mod tests {
+         for tag in &written {
+             assert!(BLOCKS.iter().any(|b| &b[..] == tag.as_bytes()), "block {tag} is written but not in BLOCKS");
+         }
+-        assert_eq!((LEVEL, BLOCKS.len()), (44, 46), "a new block raises LEVEL: raise it, then update this pin");
++        assert_eq!((LEVEL, BLOCKS.len()), (45, 47), "a new block raises LEVEL: raise it, then update this pin");
+     }
+ 
+     /// T-4048 (level 41): the separated pairs' block follows the kept stops' (T-4080, level 40). A level 40 save
+@@ -1988,7 +2005,7 @@ mod tests {
+     #[test]
+     fn separated_pairs_follow_kept_stops() {
+         let mut net = decode(&sample()).unwrap();
+-        net.set_keep(0, Some(KeptStop { x: 10.0, y: 20.0, name: "Elm St".into(), links: vec![KeepLink::Station(0)] })).unwrap();
++        net.set_keep(0, Some(KeptStop { x: 10.0, y: 20.0, name: "Elm St".into(), links: vec![KeepLink::Station(0)], signal: false })).unwrap();
+         let forty = encode(&net);
+         assert!(forty.windows(4).any(|w| w == b"LBK1") && !forty.windows(4).any(|w| w == b"LAP1"));
+         for level in [40, LEVEL] {
+diff --git a/trainworld/sim/src/track/service.rs b/trainworld/sim/src/track/service.rs
+index 9999254..6001d6d 100644
+--- a/trainworld/sim/src/track/service.rs
++++ b/trainworld/sim/src/track/service.rs
+@@ -35,6 +35,9 @@ pub struct Run {
+     /// `Network::run_passes`). It keeps its place in every per-stop array, timed as the train passes
+     /// (`arr` and `dep` alike), so the runs' stops stay the line's; empty for none.
+     pub pass: Vec<bool>,
++    /// MOD (signal station): per stop, whether it is one; trains run through it unless they have a hold to wait
++    /// out there (`runs_through`). Empty for none.
++    pub signal: Vec<bool>,
+     /// T-3565: the one-way stations on the other run's track (`Network::match_run`), as (stop index,
+     /// station): passed (`pass`), each placed at the node of this run's path nearest it.
+     pub away: Vec<(u32, u32)>,
+@@ -131,6 +134,16 @@ impl Run {
+     pub fn passes(&self, j: usize) -> bool {
+         self.pass.get(j).copied().unwrap_or(false)
+     }
++    /// MOD (signal station): stop `j` is a signal station.
++    pub fn signal(&self, j: usize) -> bool {
++        self.signal.get(j).copied().unwrap_or(false)
++    }
++    /// MOD (signal station): whether a train standing `dw` at stop `j` does not stop there at all: a stop it passes,
++    /// or a signal station between its ends where it neither reverses nor has at least `HOLD_MIN_S` to wait (for a
++    /// faster train to pass, or for the timetable).
++    fn runs_through(&self, j: usize, dw: f64) -> bool {
++        self.passes(j) || (self.signal(j) && j > 0 && j + 1 < self.stop_s.len() && !self.turn[j] && dw < HOLD_MIN_S)
++    }
+ 
+     /// Its trains' braking, m/s².
+     pub fn brake(&self) -> f64 {
+@@ -976,6 +989,9 @@ fn build_run(net: &Network, l: u32, on: &Served, rev: bool, train_len: f64, dwel
+     let (at, stopped) = net.match_run(&run.nodes, &stops, &turns, net.line_ones(l), &run.segs)?;
+     run.stop_idx = at.into_iter().map(|k| k as u32).collect();
+     run.away = stopped.iter().enumerate().filter(|x| !*x.1).map(|(j, _)| (j as u32, stops[j])).collect();
++    if stops.iter().any(|&s| net.is_signal(s)) {
++        run.signal = stops.iter().map(|&s| net.is_signal(s)).collect();
++    }
+     if stops.iter().any(|&s| net.one_side(s).is_some()) || !run.away.is_empty() {
+         run.pass = net.run_passes(&run.segs, &run.stop_idx, on.circle);
+         for &(j, _) in &run.away {
+@@ -1061,7 +1077,7 @@ fn run_profile(run: &Run, dw: &[f64], turn: f64, holds: &[Hold]) -> Profile {
+             (arr[j], dep[j]) = (a, d);
+         }
+     }
+-    for j in (0..n).filter(|&j| run.passes(j)) {
++    for j in (0..n).filter(|&j| !keep.contains(&Some(j))) {
+         let t = profile::time_at(&p.phases, run.stop_s[j]);
+         (arr[j], dep[j]) = (t, t);
+     }
+@@ -1074,7 +1090,7 @@ fn run_profile(run: &Run, dw: &[f64], turn: f64, holds: &[Hold]) -> Profile {
+ /// neither.
+ #[allow(clippy::type_complexity)]
+ fn with_ends(run: &Run, dw: &[f64], turn: f64) -> Option<(Vec<f64>, Vec<f64>, Vec<f64>, Vec<Option<usize>>)> {
+-    if run.ends.is_empty() && run.pass.is_empty() {
++    if run.ends.is_empty() && run.pass.is_empty() && run.signal.is_empty() {
+         return None;
+     }
+     let n = run.stop_s.len() + run.ends.len();
+@@ -1088,7 +1104,7 @@ fn with_ends(run: &Run, dw: &[f64], turn: f64) -> Option<(Vec<f64>, Vec<f64>, Ve
+             keep.push(None);
+             e += 1;
+         }
+-        if run.passes(j) {
++        if run.runs_through(j, dw.get(j).copied().unwrap_or(0.0)) {
+             continue;
+         }
+         s.push(run.stop_s[j]);
+@@ -1103,7 +1119,7 @@ fn with_ends(run: &Run, dw: &[f64], turn: f64) -> Option<(Vec<f64>, Vec<f64>, Ve
+ /// none at the ends or where trains pass (T-3332).
+ fn stand_times(run: &Run, dwell: f64, turn: f64) -> Vec<f64> {
+     let n = run.stop_s.len();
+-    (0..n).map(|i| if i == 0 || i + 1 == n || run.passes(i) { 0.0 } else if run.turn[i] { turn } else { dwell }).collect()
++    (0..n).map(|i| if i == 0 || i + 1 == n || run.passes(i) { 0.0 } else if run.turn[i] { turn } else if run.signal(i) { 0.0 } else { dwell }).collect()
+ }
+ 
+ fn build_line(net: &Network, l: u32) -> LineSvc {
+@@ -1129,14 +1145,31 @@ fn build_line(net: &Network, l: u32) -> LineSvc {
+     build_on(net, l, net.line_stops(l), net.line_path(l), stretch.is_some())
+ }
+ 
++/// MOD (signal station): a profile run over the stops `keep` of `stop_s` given its `arr`/`dep` for every stop, one
++/// run past at the time the vehicle is there.
++fn through(p: &mut Profile, stop_s: &[f64], keep: &[usize]) {
++    if keep.len() == stop_s.len() {
++        return;
++    }
++    let (mut arr, mut dep): (Vec<f64>, Vec<f64>) = stop_s.iter().map(|&s| { let t = profile::time_at(&p.phases, s); (t, t) }).unzip();
++    for (k, &i) in keep.iter().enumerate() {
++        (arr[i], dep[i]) = (p.arr[k], p.dep[k]);
++    }
++    (p.arr, p.dep) = (arr, dep);
++}
++
++/// `LineSvc::only` from each stop's mark: empty where every stop takes all riders.
++fn stop_marks(marks: impl Iterator<Item = u8>) -> Vec<u8> {
++    let v: Vec<u8> = marks.collect();
++    if v.iter().all(|&m| m == 0) { vec![] } else { v }
++}
++
+ /// A rail line's service over `stops` and `path` (its plan, or the part of it it runs).
+ fn build_on(net: &Network, l: u32, stops: &[u32], path: &[u32], running: bool) -> LineSvc {
+     let mut ls = LineSvc::default();
+     ls.stops = stops.to_vec();
+     if ls.stops.len() < 2 { return ls; }
+-    if !net.line_only(l).is_empty() {
+-        ls.only = stops.iter().map(|&s| net.stop_only(l, s)).collect();
+-    }
++    ls.only = stop_marks(stops.iter().map(|&s| net.stop_access(l, s)));
+     ls.kind = net.loop_kind(stops, path);
+     ls.one_way = net.runs_once(l, stops, path);
+     // T-3348: the platforms each run stops at
+@@ -1185,8 +1218,21 @@ fn build_bus(net: &Network, l: u32, r: &super::bus::BusRoute) -> LineSvc {
+     let rev_dw: Vec<f64> = fwd_dw.iter().rev().copied().collect();
+     let rev_cut: Vec<f64> = fwd_cut.iter().rev().copied().collect();
+     let rev_street: Vec<f64> = plan.street.iter().rev().map(|s| len - s).collect();
+-    let make = |s: Vec<f64>, dw: &[f64], cut: &[f64], street: &[f64], pace: &super::bus::Pace| {
+-        let p = super::bus::profile_cut(&s, dw, cut, street, pace, r.rule() != super::bus::StopRule::Auto);
++    // MOD (signal station): buses run past a signal station or a stop that takes no riders
++    let shut: Vec<bool> = plan.stops.iter().map(|s| match s.station {
++        Some(n) => net.is_signal(n),
++        None => s.keep.and_then(|k| net.keep(k)).is_some_and(|k| k.signal),
++    }).collect();
++    let rev_shut: Vec<bool> = shut.iter().rev().copied().collect();
++    let spaced = r.rule() != super::bus::StopRule::Auto;
++    let make = |s: Vec<f64>, dw: &[f64], cut: &[f64], shut: &[bool], street: &[f64], pace: &super::bus::Pace| {
++        let keep: Vec<usize> = (0..n).filter(|&i| i == 0 || i + 1 == n || !shut[i]).collect();
++        let pick = |v: &[f64]| keep.iter().map(|&i| v[i]).collect::<Vec<f64>>();
++        // an automatic hop's time counts a stop's cost by its length (`Pace::auto_time`), so each stop run past takes
++        // that off; a spaced line's hop counts one stop however long it is
++        let saved: Vec<f64> = keep.iter().enumerate().map(|(k, &i)| if k == 0 || spaced { 0.0 } else { (i - keep[k - 1] - 1) as f64 * super::streets::BUS_STOP_S }).collect();
++        let mut p = super::bus::profile_past(&pick(&s), &pick(dw), &pick(cut), &saved, street, pace, spaced);
++        through(&mut p, &s, &keep);
+         let top = p.phases.iter().map(|x| x.v).fold(0.0, f64::max);
+         Run {
+             len,
+@@ -1202,12 +1248,13 @@ fn build_bus(net: &Network, l: u32, r: &super::bus::BusRoute) -> LineSvc {
+         }
+     };
+     ls.stops = plan.stops.iter().map(|s| s.id).collect();
++    ls.only = stop_marks(shut.iter().map(|&off| if off { super::net::NO_RIDERS } else { 0 }));
+     // T-2899: a route that ends where it starts is a circle
+     if super::bus::is_closed(&r.points) {
+         ls.kind = LoopKind::Circle;
+         ls.one_way = net.line_one_way[l as usize];
+     }
+-    ls.runs = [make(fwd_s, &fwd_dw, &fwd_cut, &plan.street, &pace), make(rev_s, &rev_dw, &rev_cut, &rev_street, &pace.reversed())];
++    ls.runs = [make(fwd_s, &fwd_dw, &fwd_cut, &shut, &plan.street, &pace), make(rev_s, &rev_dw, &rev_cut, &rev_shut, &rev_street, &pace.reversed())];
+     ls.cars = 1;
+     ls.train_len = super::bus::BUS_LEN_M;
+     ls.ok = true;
+@@ -1235,8 +1282,12 @@ fn build_ferry(net: &Network, l: u32, r: &super::ferry::FerryRoute) -> LineSvc {
+     let dw: Vec<f64> = (0..n).map(|i| if i == 0 || i + 1 == n { 0.0 } else { dwell }).collect();
+     let fwd = ferry::limits(r, &plan.cum);
+     let rev = ferry::reversed(&fwd, len);
+-    let make = |s: Vec<f64>, iv: &[(f64, f64, f64)]| {
+-        let p = ferry::profile(iv, &s, &dw, r.boat.accel());
++    let make = |s: Vec<f64>, iv: &[(f64, f64, f64)], ids: Vec<u32>| {
++        // MOD (signal station): boats and planes run past a port that takes no riders
++        let keep: Vec<usize> = (0..n).filter(|&i| i == 0 || i + 1 == n || !net.is_signal(ids[i])).collect();
++        let pick = |v: &[f64]| keep.iter().map(|&i| v[i]).collect::<Vec<f64>>();
++        let mut p = ferry::profile(iv, &pick(&s), &pick(&dw), r.boat.accel());
++        through(&mut p, &s, &keep);
+         Run {
+             len,
+             turn: vec![false; n],
+@@ -1251,11 +1302,13 @@ fn build_ferry(net: &Network, l: u32, r: &super::ferry::FerryRoute) -> LineSvc {
+         }
+     };
+     ls.stops = ports.to_vec();
++    // MOD (signal station): a port or an airport that takes no riders
++    ls.only = stop_marks(ports.iter().map(|&p| if net.is_signal(p) { super::net::NO_RIDERS } else { 0 }));
+     if ferry::is_closed(ports) {
+         ls.kind = LoopKind::Circle;
+         ls.one_way = net.line_one_way[l as usize];
+     }
+-    ls.runs = [make(fwd_s, &fwd), make(rev_s, &rev)];
++    ls.runs = [make(fwd_s, &fwd, ports.to_vec()), make(rev_s, &rev, ports.iter().rev().copied().collect())];
+     ls.cars = 1;
+     ls.train_len = r.boat.len_m();
+     ls.ok = true;
+diff --git a/trainworld/sim/src/track/span.rs b/trainworld/sim/src/track/span.rs
+index 0d174cf..f44e33f 100644
+--- a/trainworld/sim/src/track/span.rs
++++ b/trainworld/sim/src/track/span.rs
+@@ -302,7 +302,7 @@ pub fn stop_deps(ls: &LineSvc, lat: &Lattice, r: usize) -> Vec<Vec<f64>> {
+ /// where demand boards and alights nobody; at a stop of `LineSvc::only` (T-4013) `SPAN_NO_BOARD`, or
+ /// `SPAN_NO_ALIGHT` plus the share.
+ pub fn line_span(ls: &LineSvc, lat: &Lattice) -> Vec<f32> {
+-    use crate::track::net::{ALIGHT_ONLY, BOARD_ONLY};
++    use crate::track::net::{ALIGHT_ONLY, BOARD_ONLY, NO_RIDERS};
+     let n = ls.stops.len();
+     let mut out = vec![0.0f32; PERIODS * 2 * n];
+     for r in 0..2 {
+@@ -312,6 +312,8 @@ pub fn line_span(ls: &LineSvc, lat: &Lattice) -> Vec<f32> {
+             for (q, phi) in stop_phi(deps).into_iter().enumerate() {
+                 out[(q * 2 + r) * n + k] = match only {
+                     _ if ls.runs[r].passes(k) => SPAN_PASS,
++                    // MOD (signal station): to demand, as a stop the run passes
++                    NO_RIDERS => SPAN_PASS,
+                     ALIGHT_ONLY => SPAN_NO_BOARD,
+                     BOARD_ONLY => SPAN_NO_ALIGHT + phi,
+                     _ => phi,
+diff --git a/trainworld/sim/src/track/upgrades.rs b/trainworld/sim/src/track/upgrades.rs
+index d5e6a33..1fe9387 100644
+--- a/trainworld/sim/src/track/upgrades.rs
++++ b/trainworld/sim/src/track/upgrades.rs
+@@ -14,7 +14,11 @@ pub const WAITING_ROOM: u8 = 4;
+ /// does not stop runs past one that does, and slower lines wait here for faster ones (`overtake`).
+ /// Saved as bit 7 of the node flags, which older readers mask off.
+ pub const PASSING: u8 = 8;
+-pub const ALL: u8 = TERMINAL | PARK_RIDE | WAITING_ROOM | PASSING;
++/// MOD (signal station): no rider boards or gets off here, on any line; trains, buses, boats and planes stop and
++/// dwell as anywhere. Free, no upkeep, and taken off again at will. Saved as bit 11 of the node flags (bits 9 and 10
++/// are `StationData::one`, so not bit 64 here).
++pub const SIGNAL: u8 = 128;
++pub const ALL: u8 = TERMINAL | PARK_RIDE | WAITING_ROOM | PASSING | SIGNAL;
+ /// In a station building (T-2220): set in demand's snapshot on a building's members (the clock
+ /// worker, game/buildings.ts), never bought or saved, so not in `ALL`. A change there counts
+ /// `BUILDING_CHANGE` of its fixed minutes (the walk whole), and a wait there counts as in a
+diff --git a/trainworld/sim/src/track/wasm.rs b/trainworld/sim/src/track/wasm.rs
+index bc90f6f..874736d 100644
+--- a/trainworld/sim/src/track/wasm.rs
++++ b/trainworld/sim/src/track/wasm.rs
+@@ -2552,7 +2552,7 @@ impl TrackApi {
+         let circle = ls.kind == LoopKind::Circle;
+         // T-2981: a one-way loop goes round once; T-3332: a run passing a stop stands nothing there
+         let stops: f64 = ls.runs.iter().take(ls.live_runs()).map(|r| {
+-            (1..r.stop_s.len().saturating_sub(1)).filter(|&j| !r.turn[j] && !r.passes(j)).count() as f64 + if circle { 1.0 } else { 0.0 }
++            (1..r.stop_s.len().saturating_sub(1)).filter(|&j| !r.turn[j] && !r.passes(j) && !r.signal(j)).count() as f64 + if circle { 1.0 } else { 0.0 }
+         }).sum();
+         let ends = if circle { 0.0 } else { 2.0 };
+         let turns = turns + ls.runs[0].ends.len() as f64;
+@@ -2674,6 +2674,8 @@ mod timetable_tests;
+ #[cfg(test)]
+ mod plane_tests;
+ #[cfg(test)]
++mod signal_tests;
++#[cfg(test)]
+ mod gap_tests;
+ /// T-2414: close crossings, ends near water and islands.
+ #[cfg(test)]
+diff --git a/trainworld/sim/src/track/wasm/keeps.rs b/trainworld/sim/src/track/wasm/keeps.rs
+index 894f9b7..4d5bc06 100644
+--- a/trainworld/sim/src/track/wasm/keeps.rs
++++ b/trainworld/sim/src/track/wasm/keeps.rs
+@@ -13,7 +13,7 @@ fn keep_empty(net: &Network, keeps: &[Option<KeptStop>], id: u32) -> bool {
+         KeepLink::Keep(k) => k != id && keeps.get(k as usize).is_some_and(|p| p.is_some()),
+     };
+     let Some(Some(k)) = keeps.get(id as usize) else { return false };
+-    k.name.trim().is_empty() && !k.links.iter().any(live) && !keeps.iter().enumerate().any(|(o, p)| o as u32 != id && p.as_ref().is_some_and(|p| p.links.contains(&KeepLink::Keep(id))))
++    !k.signal && k.name.trim().is_empty() && !k.links.iter().any(live) && !keeps.iter().enumerate().any(|(o, p)| o as u32 != id && p.as_ref().is_some_and(|p| p.links.contains(&KeepLink::Keep(id))))
+ }
+ 
+ #[wasm_bindgen]
+@@ -78,7 +78,7 @@ impl TrackApi {
+                 return 0;
+             }
+             let k = self.w.net.alloc_keep();
+-            let r = self.run(Op::Keep { id: k, data: Some(KeptStop { x: quant(x), y: quant(y), name, links: vec![] }) });
++            let r = self.run(Op::Keep { id: k, data: Some(KeptStop { x: quant(x), y: quant(y), name, links: vec![], signal: false }) });
+             if r == 0 { self.last_keep = k } else { self.w.net.release_keep(k) }
+             return r;
+         }
+@@ -95,6 +95,39 @@ impl TrackApi {
+         r
+     }
+ 
++    /// MOD (signal station): whether kept stop `id` takes no riders.
++    pub fn keep_signal(&self, id: u32) -> bool {
++        self.w.net.keep(id).is_some_and(|k| k.signal)
++    }
++
++    /// MOD (signal station): let nobody board or get off at kept stop `id`, or the bus stop at (x, y) as `name_keep`
++    /// (`on`), or everybody again. 0 done, or nothing to change; else refused.
++    pub fn set_keep_signal(&mut self, id: u32, x: f64, y: f64, on: bool) -> u32 {
++        self.last_keep = u32::MAX;
++        let net = &self.w.net;
++        let id = if id == u32::MAX { net.keep_near(x, y).unwrap_or(u32::MAX) } else { id };
++        if id == u32::MAX {
++            if !on {
++                return 0;
++            }
++            let k = self.w.net.alloc_keep();
++            let r = self.run(Op::Keep { id: k, data: Some(KeptStop { x: quant(x), y: quant(y), name: String::new(), links: vec![], signal: true }) });
++            if r == 0 { self.last_keep = k } else { self.w.net.release_keep(k) }
++            return r;
++        }
++        let Some(old) = net.keep(id).cloned() else { return self.refuse(Issue::NoSuchKeep { keep: id }) };
++        if old.signal == on {
++            self.last_keep = id;
++            return 0;
++        }
++        let mut after = net.keeps.clone();
++        after[id as usize] = Some(KeptStop { signal: on, ..old });
++        let gone = keep_empty(net, &after, id);
++        let r = self.run(Op::Keep { id, data: if gone { None } else { after[id as usize].take() } });
++        if r == 0 && !gone { self.last_keep = id }
++        r
++    }
++
+     /// Connect kept stop `id` (`u32::MAX`: the bus stop at (x, y), as `name_keep`) to a station (`kind` 0, `target`
+     /// its node) or another kept stop (`kind` 1, `target` its id, or `u32::MAX` for the bus stop at (tx, ty)), up
+     /// to `LINK_MAX_M` apart. 0 done; refused where the target is no station or kept stop, the same kept stop (or one
+@@ -105,7 +138,7 @@ impl TrackApi {
+         let id = if id == u32::MAX { net.keep_near(x, y).unwrap_or(u32::MAX) } else { id };
+         let from = match net.keep(id) {
+             Some(k) => k.clone(),
+-            None if id == u32::MAX => KeptStop { x: quant(x), y: quant(y), name: String::new(), links: vec![] },
++            None if id == u32::MAX => KeptStop { x: quant(x), y: quant(y), name: String::new(), links: vec![], signal: false },
+             None => return self.refuse(Issue::NoSuchKeep { keep: id }),
+         };
+         // the target: a station, a kept stop, or a new kept stop at (tx, ty)
+@@ -135,7 +168,7 @@ impl TrackApi {
+             None => {
+                 let k = self.w.net.alloc_keep();
+                 made.push(k);
+-                ops.push(Op::Keep { id: k, data: Some(KeptStop { x: at.0, y: at.1, name: String::new(), links: vec![] }) });
++                ops.push(Op::Keep { id: k, data: Some(KeptStop { x: at.0, y: at.1, name: String::new(), links: vec![], signal: false }) });
+                 KeepLink::Keep(k)
+             }
+         };
+diff --git a/trainworld/sim/src/track/wasm/keeps_tests.rs b/trainworld/sim/src/track/wasm/keeps_tests.rs
+index 570d900..21a05c4 100644
+--- a/trainworld/sim/src/track/wasm/keeps_tests.rs
++++ b/trainworld/sim/src/track/wasm/keeps_tests.rs
+@@ -430,6 +430,7 @@ fn an_lbk1_entry_outside_the_world_is_skipped_on_load() {
+         y: 1e9,
+         name: "Outside".into(),
+         links: vec![],
++        signal: false,
+     });
+     assert_eq!(a.name_keep(u32::MAX, 2600.0, 0.0, "Oak St".into()), 0, "{}", a.issues());
+     let k2 = a.last_keep();
+@@ -453,7 +454,7 @@ fn a_link_to_a_skipped_lbk1_entry_is_dropped_so_its_slot_can_be_reused() {
+     let b = line(&mut a, &[0.0, 0.0, 1.0, 6000.0, 0.0, 1.0]);
+     assert_eq!(a.name_keep(u32::MAX, 2000.0, 0.0, "Elm St".into()), 0, "{}", a.issues());
+     let k1 = a.w.net.alloc_keep();
+-    a.w.net.keeps[k1 as usize] = Some(crate::track::bus::keep::KeptStop { x: 1e9, y: 1e9, name: "Outside".into(), links: vec![] });
++    a.w.net.keeps[k1 as usize] = Some(crate::track::bus::keep::KeptStop { x: 1e9, y: 1e9, name: "Outside".into(), links: vec![], signal: false });
+     assert_eq!(a.name_keep(u32::MAX, 2600.0, 0.0, "Oak St".into()), 0, "{}", a.issues());
+     let k2 = a.last_keep();
+     a.w.net.keeps[k2 as usize].as_mut().unwrap().links.push(crate::track::bus::keep::KeepLink::Keep(k1));
+diff --git a/trainworld/sim/src/track/wasm/signal_tests.rs b/trainworld/sim/src/track/wasm/signal_tests.rs
+new file mode 100644
+index 0000000..0068045
+--- /dev/null
++++ b/trainworld/sim/src/track/wasm/signal_tests.rs
+@@ -0,0 +1,188 @@
++//! MOD (signal station): a station, port or bus stop that takes no riders. Trains run through a signal station unless
++//! they have a wait there; buses, boats and planes run past.
++
++use super::*;
++use crate::track::span::SPAN_PASS;
++use crate::track::upgrades::SIGNAL;
++
++fn api() -> TrackApi {
++    let mut a = TrackApi::new(-73.985, 40.758, true);
++    a.set_cash(1e9);
++    a
++}
++fn free(x: f64, y: f64) -> [f64; 5] {
++    [0.0, 0.0, x, y, 0.0]
++}
++fn node_near(a: &TrackApi, x: f64, y: f64) -> u32 {
++    let n = &a.w.net;
++    let d = |k: u32| (n.node_x[k as usize] - x).hypot(n.node_y[k as usize] - y);
++    (0..n.node_count() as u32).filter(|&k| n.node_ok(k)).min_by(|&p, &q| d(p).total_cmp(&d(q))).unwrap()
++}
++/// A constructed line P - M - Q on 6 km of double track.
++fn rail() -> (TrackApi, u32, [u32; 3]) {
++    let mut a = api();
++    let route: Vec<f64> = free(0.0, 0.0).iter().chain(free(6000.0, 0.0).iter()).copied().collect();
++    assert_eq!(a.add_route(&route, &[], 2, false), 0, "{}", a.issues());
++    let (p, q) = (node_near(&a, 0.0, 0.0), node_near(&a, 6000.0, 0.0));
++    assert_eq!(a.add_station(1, p, 0.0, 0.0, 200, "P".into()), 0, "{}", a.issues());
++    assert_eq!(a.add_station(1, q, 6000.0, 0.0, 200, "Q".into()), 0, "{}", a.issues());
++    let e = (0..a.w.net.edge_count() as u32).find(|&e| a.w.net.edge_ok(e)).unwrap();
++    assert_eq!(a.add_station(2, e, 3000.0, 0.0, 200, "M".into()), 0, "{}", a.issues());
++    let m = node_near(&a, 3000.0, 0.0);
++    let l = a.new_line_id();
++    assert_eq!(a.set_line_with_trains(l, &[p, m, q], 4, 2, 0, 30.0, 180.0, 0, 0, "L".into()), 0, "{}", a.issues());
++    assert_eq!(a.set_auto_headway(l, 600, 900, 1800), 0, "{}", a.issues());
++    assert_eq!(a.construct_all(), 0, "{}", a.issues());
++    (a, l, [p, m, q])
++}
++/// Stop `j` of run `r`: seconds standing there, and whether the train comes to a standstill.
++fn at_stop(a: &TrackApi, l: u32, r: usize, j: usize) -> (f64, bool) {
++    let run = &a.w.svc.lines[l as usize].runs[r];
++    let p = &run.prof[0];
++    let still = crate::track::profile::speed_at(&p.phases, run.stop_s[j]) < 0.1;
++    (p.dep[j] - p.arr[j], still)
++}
++
++#[test]
++fn a_train_runs_through_a_signal_station_and_riders_cannot_use_it() {
++    let (mut a, l, [_, m, _]) = rail();
++    let before = a.stop_times(l, 0, 0)[2];
++    assert!(at_stop(&a, l, 0, 1).0 > 29.0);
++    let cash = a.cash();
++    assert_eq!(a.set_station_upgrade(&[m], SIGNAL, true), 0, "{}", a.issues());
++    assert_eq!(a.cash(), cash, "free on a constructed station");
++    for r in 0..2 {
++        let (stand, still) = at_stop(&a, l, r, 1);
++        assert!(stand == 0.0 && !still, "run {r} passes: {stand} {still}");
++    }
++    let after = a.stop_times(l, 0, 0)[2];
++    assert!(after < before - 40.0, "no dwell, braking or speeding up: {after} against {before}");
++    assert_eq!(a.line_stops(l).len(), 3, "it stays a stop of the line");
++    let span = a.line_span(l);
++    for q in span.chunks(6) {
++        assert_eq!((q[1], q[4]), (SPAN_PASS, SPAN_PASS), "nobody on or off, either way: {span:?}");
++        assert!(q[0] > 0.0 && q[2] > 0.0);
++    }
++    // saved, loaded and undone
++    let saved = a.save();
++    let mut b = api();
++    assert!(b.load(&saved));
++    assert_eq!(b.w.net.node_upgrades.iter().filter(|&&u| u == SIGNAL).count(), 1);
++    assert!(b.w.net.node_one.iter().all(|&o| o == 0));
++    assert_eq!(a.undo(), 0, "{}", a.issues());
++    assert_eq!(a.stop_times(l, 0, 0)[2], before);
++}
++
++#[test]
++fn a_train_stops_at_a_signal_station_only_as_long_as_it_must_wait() {
++    use crate::track::overtake::tests::{set_passing, shinkansen};
++    let (mut w, n, local, express) = shinkansen();
++    set_passing(&mut w, &n[1..6], true);
++    // every set of B to F as signal stations: at each, the local stands its wait alone, or runs through with none
++    let (mut waited, mut ran) = (0, 0);
++    for set in 1u32..32 {
++        let ops = (1..6).map(|j| {
++            let mut d = w.net.station_data(n[j]).unwrap();
++            d.upgrades = if set >> (j - 1) & 1 != 0 { d.upgrades | SIGNAL } else { d.upgrades & !SIGNAL };
++            crate::track::world::Op::Station { node: n[j], data: Some(d) }
++        }).collect();
++        w.apply(crate::track::world::Op::Batch(ops)).unwrap();
++        let ls = &w.svc.lines[local as usize];
++        for r in 0..2 {
++            let run = &ls.runs[r];
++            for j in (1..6).filter(|&j| run.signal(j)) {
++                for lev in [crate::track::params::HIGH, crate::track::params::MEDIUM] {
++                    let (hold, stand) = (run.stop_holds[lev][j], run.prof[lev].dep[j] - run.prof[lev].arr[j]);
++                    if hold >= 2.0 {
++                        waited += 1;
++                        assert!((stand - hold).abs() < 1e-6, "set {set} run {r} stop {j}: {stand} {hold}");
++                    } else {
++                        ran += 1;
++                        assert_eq!(stand, 0.0, "set {set} run {r} stop {j}");
++                    }
++                }
++            }
++        }
++    }
++    assert!(waited > 0 && ran > 0, "{waited} waits, {ran} run through");
++    assert!(w.svc.lines[express as usize].ok);
++}
++
++#[test]
++fn a_boat_runs_past_a_port_that_takes_no_riders() {
++    let mut a = api();
++    let mut port = |x: f64| {
++        assert_eq!(a.add_port(x, 0.0, x, 50.0, "H".into()), 0, "{}", a.issues());
++        a.last_port()
++    };
++    let ports = [port(0.0), port(3000.0), port(6000.0)];
++    let l = a.new_line_id();
++    let route = [0.0, 50.0, 1.0, 12.5, 3000.0, 50.0, 1.0, 12.5, 6000.0, 50.0, 1.0, 12.5];
++    assert_eq!(a.set_ferry_line(l, &ports, &route, 1800, 3600, 0, 60.0, 300.0, 0x1f77b4, "F".into()), 0, "{}", a.issues());
++    assert_eq!(a.construct_line(l), 0, "{}", a.issues());
++    let before = a.stop_times(l, 0, 0)[2];
++    assert_eq!(a.set_station_upgrade(&[ports[1]], SIGNAL, true), 0, "{}", a.issues());
++    for r in 0..2 {
++        let (stand, still) = at_stop(&a, l, r, 1);
++        assert!(stand == 0.0 && !still, "run {r}: {stand} {still}");
++    }
++    assert!(a.stop_times(l, 0, 0)[2] < before - 60.0);
++    assert_eq!(a.line_span(l)[1], SPAN_PASS);
++}
++
++#[test]
++fn a_bus_runs_past_a_stop_that_takes_no_riders() {
++    let mut a = api();
++    let b = a.new_line_id();
++    assert_eq!(a.set_bus_line(b, &[0.0, 0.0, 1.0, 2000.0, 0.0, 1.0], 480, 600, 1200, 30.0, 120.0, 0x2d7dd2, "B".into()), 0, "{}", a.issues());
++    assert_eq!(a.construct_line(b), 0, "{}", a.issues());
++    let stops = |a: &TrackApi| a.bus_stops(b).chunks_exact(8).map(|c| c.to_vec()).collect::<Vec<_>>();
++    let s = stops(&a);
++    let (x, y) = (s[2][1], s[2][2]);
++    let before = a.stop_times(b, 0, 0);
++    assert_eq!(a.set_keep_signal(u32::MAX, x, y, true), 0, "{}", a.issues());
++    let k = a.last_keep();
++    assert!(a.keep_signal(k));
++    let after = stops(&a);
++    assert_eq!(after.len(), s.len(), "the stop keeps its place");
++    assert!(after[2][6].is_nan(), "it serves no homes");
++    assert!(after[1][7] > s[1][7], "its neighbours serve its stretch");
++    let (stand, still) = at_stop(&a, b, 0, 2);
++    assert!(stand == 0.0 && !still, "{stand} {still}");
++    assert!(a.stop_times(b, 0, 0).last() < before.last());
++    assert_eq!(a.line_span(b)[2], SPAN_PASS);
++    let saved = a.save();
++    let mut c = api();
++    assert!(c.load(&saved));
++    assert_eq!(c.w.net.keep_ids().filter(|&k| c.w.net.keep(k).unwrap().signal).count(), 1);
++    assert_eq!(c.stop_times(b, 0, 0), a.stop_times(b, 0, 0));
++    // off again: the kept stop, with no name or connection, goes
++    assert_eq!(a.set_keep_signal(k, x, y, false), 0, "{}", a.issues());
++    assert_eq!(a.w.net.keep_ids().count(), 0);
++    assert_eq!(a.stop_times(b, 0, 0), before);
++}
++
++#[test]
++fn on_single_track_a_train_waits_short_of_the_signal_station_only_for_a_meet() {
++    let mut a = api();
++    let route: Vec<f64> = free(0.0, 0.0).iter().chain(free(12_000.0, 0.0).iter()).copied().collect();
++    assert_eq!(a.add_route(&route, &[], 1, false), 0, "{}", a.issues());
++    let (p, q) = (node_near(&a, 0.0, 0.0), node_near(&a, 12_000.0, 0.0));
++    assert_eq!(a.add_station(1, p, 0.0, 0.0, 200, "P".into()), 0, "{}", a.issues());
++    assert_eq!(a.add_station(1, q, 12_000.0, 0.0, 200, "Q".into()), 0, "{}", a.issues());
++    let e = (0..a.w.net.edge_count() as u32).find(|&e| a.w.net.edge_ok(e)).unwrap();
++    assert_eq!(a.add_station(2, e, 6000.0, 0.0, 200, "M".into()), 0, "{}", a.issues());
++    let m = node_near(&a, 6000.0, 0.0);
++    let l = a.new_line_id();
++    assert_eq!(a.set_line_with_trains(l, &[p, m, q], 4, 2, 0, 30.0, 180.0, 0, 0, "L".into()), 0, "{}", a.issues());
++    assert_eq!(a.set_auto_headway(l, 480, 900, 1800), 0, "{}", a.issues());
++    assert_eq!(a.construct_all(), 0, "{}", a.issues());
++    assert_eq!(a.set_station_upgrade(&[m], SIGNAL, true), 0, "{}", a.issues());
++    for r in 0..2 {
++        let run = &a.w.svc.lines[l as usize].runs[r];
++        let p = &run.prof[0];
++        assert_eq!(p.dep[1] - p.arr[1], 0.0, "run {r}: no dwell at M itself");
++        assert!(run.holds[0].iter().any(|h| h.delay > 60.0 && (h.s - run.stop_s[1]).abs() < 500.0), "run {r}: a meet at M");
++        assert!(run.holds[0].iter().filter(|h| h.span == 0.0 && h.delay > 60.0).all(|h| crate::track::profile::speed_at(&p.phases, h.s) < 0.1), "run {r}: it stands for the meet");
++    }
++}
+diff --git a/trainworld/sim/src/track/wasm/upgrades.rs b/trainworld/sim/src/track/wasm/upgrades.rs
+index 280b1fe..a4320bc 100644
+--- a/trainworld/sim/src/track/wasm/upgrades.rs
++++ b/trainworld/sim/src/track/wasm/upgrades.rs
+@@ -26,12 +26,12 @@ impl TrackApi {
+                 return self.refuse(Issue::OneTrackHere { node });
+             }
+             // T-3419: a port takes the waiting room and nothing else
+-            if on && d.berth.is_some() && bit != upgrades::WAITING_ROOM {
++            if on && d.berth.is_some() && bit != upgrades::WAITING_ROOM && bit != upgrades::SIGNAL {
+                 return self.refuse(Issue::NotAtPort { node });
+             }
+             // T-3378, T-4012: a BRT station has its waiting room built in and sells no upgrade (the passage is another
+             // edit); a park and ride from an older save can still be removed
+-            if d.road.is_some() && (on || bit == upgrades::WAITING_ROOM) {
++            if d.road.is_some() && bit != upgrades::SIGNAL && (on || bit == upgrades::WAITING_ROOM) {
+                 return self.refuse(Issue::NotAtBrtStation { node });
+             }
+             let ups = if on { d.upgrades | bit } else { d.upgrades & !bit };
+@@ -47,7 +47,8 @@ impl TrackApi {
+             return 1;
+         }
+         let op = if ops.len() == 1 { ops.pop().unwrap() } else { Op::Batch(ops) };
+-        if built { self.run_charged(op) } else { self.run(op) }
++        // MOD (signal station): free either way, so one undoable edit
++        if built && bit != upgrades::SIGNAL { self.run_charged(op) } else { self.run(op) }
+     }
+ 
+     /// One upgrade's price at a station, US$M (0 for no station).
