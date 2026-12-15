@@ -1,0 +1,358 @@
+diff --git a/trainworld/app/src/game/blueprintPick.ts b/trainworld/app/src/game/blueprintPick.ts
+index 5cf1e2b..58d99de 100644
+--- a/trainworld/app/src/game/blueprintPick.ts
++++ b/trainworld/app/src/game/blueprintPick.ts
+@@ -514,14 +514,14 @@ export async function cycleDirectionPicked(p: BpPicked = bpPicked.peek()): Promi
+  * piece's track ways too (round 9). False where the piece is
+  * not direction-bearing track. */
+ export async function setDirectionAtEdge(edgeId: number, at: { x: number; y: number } | null,
+-  action: "flip" | "twoWay"): Promise<boolean> {
++  action: "flip" | "twoWay" | "cycle"): Promise<boolean> {
+   const w = world.peek();
+   const e = w?.edges.find((x) => x.id === edgeId && !x.crossover && x.kind !== 4);
+   if (!w || !e) return false;
+   const lanes = edgeWayLanes(edgeWayOf(e.id));
+   if (e.tracks === 1) {
+     const shown = lanes[0] === 1 || lanes[0] === 2 ? lanes[0] : lanes[0] === 3 ? 0 : e.oneWay ?? 0;
+-    const next = action === "twoWay" ? 3 : flipDirection(shown);
++    const next = action === "twoWay" ? 3 : action === "cycle" ? (shown === 1 ? 2 : shown === 2 ? 3 : 1) : flipDirection(shown);
+     setEdgeWay(e.id, next);
+     await setOneWays([{ edge: e.id, dir: (next === 1 || next === 2 ? next : 0) as 0 | 1 | 2 }], false, true);
+     return true;
+@@ -532,7 +532,7 @@ export async function setDirectionAtEdge(edgeId: number, at: { x: number; y: num
+   const lane = at && g.ux * (at.y - g.my) - g.uy * (at.x - g.mx) < 0 ? 1 : 0;
+   const auto: [number, number] = rightHand.peek() ? [2, 1] : [1, 2];
+   const shown = lanes[lane] === 1 || lanes[lane] === 2 ? lanes[lane] : lanes[lane] === 3 ? 0 : auto[lane];
+-  lanes[lane] = action === "twoWay" ? 3 : flipDirection(shown);
++  lanes[lane] = action === "twoWay" ? 3 : action === "cycle" ? (shown === 1 ? 2 : shown === 2 ? 3 : 1) : flipDirection(shown);
+   setEdgeWay(e.id, encodeEdgeWayLanes(lanes[0], lanes[1]));
+   await setOneWays([{ edge: e.id, dir: encodeEdgeWayLanes(lanes[0], lanes[1]) }], false, true);
+   return true;
+diff --git a/trainworld/app/src/game/ui.ts b/trainworld/app/src/game/ui.ts
+index 0ee6e33..5fd0f0b 100644
+--- a/trainworld/app/src/game/ui.ts
++++ b/trainworld/app/src/game/ui.ts
+@@ -398,6 +398,11 @@ export const stopEditing = computed(() => tool.value === "line" && lineDraft.val
+  * (close, loop back or open a loop there), then it goes off. Off whenever the tool changes. */
+ export const loopTap = signal(false);
+ effect(() => { tool.value; lineDraft.value.line; loopTap.value = false; });
++/** MOD: the touch One way button is on: taps on a stop of a train line's stop editing are shift-clicks (T-3711: a stop
++ * added or made one way, or both ways again) until it is pressed again. Off whenever the tool or the line changes. */
++export const oneWayTap = signal(false);
++const draftLineNum = computed(() => lineDraft.value.line);
++effect(() => { tool.value; draftLineNum.value; oneWayTap.value = false; });
+ /** T-1899: the line whose first stops are being picked, from New line until its stop editing ends,
+  * and the train type the stops last gave it: its clicks pick high-speed or ordinary trains by the
+  * track and prefer stations no trains stop at. Null once the player sets the type by hand. */
+diff --git a/trainworld/app/src/i18n/context.json b/trainworld/app/src/i18n/context.json
+index 3e17056..3d9c6af 100644
+--- a/trainworld/app/src/i18n/context.json
++++ b/trainworld/app/src/i18n/context.json
+@@ -4,7 +4,11 @@
+   "issues.buswayStation": "Refusal when a train or tram station would be placed on a busway (a road for buses only); BRT stations are a separate kind of station placed beside a road or busway.",
+   "issues.buswayTrack": "Refusal when something for trains and trams only (a crossover, a train line's route) would go on a busway, a road for buses only.",
+   "panelError.text": "Shown in place of a side panel (dock tab or inspector) when drawing it failed.",
++  "toolNotes.oneWay": "Button on a touch screen, in the line tool's note, standing in for Shift+click: while on, the next tap on a station makes it a stop served one way only.",
++  "toolNotes.oneWayTap": "Hint shown while the One way button is on in the line tool: what the next tap does.",
+   "panelError.tryAgain": "Button under panelError.text: draws the panel again.",
++  "stationUpgrades.wayCycle": "Tooltip and label of a small button on a station panel track row, for a touch screen with no right click or Shift+click: each press sets the track to the next of: runs along the station heading, runs against it, two-way.",
++  "stationUpgrades.makeIsland": "Button on a station panel platform bar, for a touch screen with no drag and drop: joins that platform and the one on the next track into one island platform, as dragging one onto the other does.",
+   "toolBar.busway": "Track tool: the fourth track type, Busway, beside Regular, High speed and Tram: an off-road road for buses only (T-3378). Short label on a segmented button.",
+   "toolBar.priceTipBusway": "Track tool price hover while Busway is the track type: the level's name, then 'busway', e.g. 'Ground level, busway'.",
+   "trackInspector.nameBusway": "Track panel title for a piece of busway (a road for buses only, built with the track tool).",
+diff --git a/trainworld/app/src/i18n/messages/en.json b/trainworld/app/src/i18n/messages/en.json
+index e2126b1..f6c7147 100644
+--- a/trainworld/app/src/i18n/messages/en.json
++++ b/trainworld/app/src/i18n/messages/en.json
+@@ -763,6 +763,8 @@
+   "noMarketNote.memory": "This device has 4GB of RAM or less. The game probably will not run well.",
+   "panelError.text": "This panel hit an error.",
+   "panelError.tryAgain": "Try again",
++  "stationUpgrades.wayCycle": "Cycle the direction (along, against, two-way)",
++  "stationUpgrades.makeIsland": "Make an island with the next platform",
+   "retryNote.text": "This game ran out of memory, so it loaded again with fewer cores.",
+   "basemapNote.text": "The base map didn't load. If you're using an ad blocker, try turning it off for this site.",
+   "installBanner.iosSafari": "Safari can delete locally stored saves. You can install trainsworld as an app: tap Share, then Add to Home Screen",
+@@ -2443,6 +2445,8 @@
+   "toolNotes.construct": "Construct",
+   "toolNotes.done": "Done",
+   "toolNotes.loop": "Loop",
++  "toolNotes.oneWay": "One way",
++  "toolNotes.oneWayTap": "Tap a stop to serve it one way only (tap it again for both ways)",
+   "toolNotes.loopTap": "{what, select, point {Tap a point to loop there} port {Tap a port to loop there} other {Tap a stop to loop there}}",
+   "toolNotes.editing": "Editing stops on {name}: {stops, plural, one {# stop} other {# stops}}",
+   "toolNotes.ferryHead": "{route, select, true {Route of {name}: {ports, plural, one {# port} other {# ports}}} other {New ferry line: {ports, plural, one {# port} other {# ports}}}}",
+diff --git a/trainworld/app/src/i18n/messages/ja.json b/trainworld/app/src/i18n/messages/ja.json
+index d481c67..3ef6432 100644
+--- a/trainworld/app/src/i18n/messages/ja.json
++++ b/trainworld/app/src/i18n/messages/ja.json
+@@ -1875,6 +1875,8 @@
+   "oneWay.yesOff": "双方向にする",
+   "panelError.text": "このパネルでエラーが起きました。",
+   "panelError.tryAgain": "もう一度試す",
++  "stationUpgrades.wayCycle": "向きを切り替え（順→逆→双方向）",
++  "stationUpgrades.makeIsland": "隣のホームと島式にする",
+   "periods.evening": "夜",
+   "periods.eveningPeak": "夕ラッシュ",
+   "periods.midday": "日中",
+@@ -2579,6 +2581,8 @@
+   "toolNotes.lineHint": "{touch, select, true {円をタップして停車駅を追加・削除します。長押しすると、そこでループして折り返します。} other {円をクリックして停車駅を追加・削除します。右クリックすると、そこでループして折り返します。終わったらEnterを押してください。}}",
+   "toolNotes.lineNext": "{touch, select, true {次の駅をタップしてください。} other {次の駅をクリックしてください。}}",
+   "toolNotes.loop": "ループ",
++  "toolNotes.oneWay": "片方向",
++  "toolNotes.oneWayTap": "片方向だけ停まる駅をタップ（もう一度タップで両方向に戻る）",
+   "toolNotes.loopTap": "{what, select, point {ループする点をタップ} port {ループする港をタップ} other {ループする駅をタップ}}",
+   "toolNotes.makeLine": "路線を作成",
+   "toolNotes.moreLines": "{count, plural, other {ほか#路線}}",
+diff --git a/trainworld/app/src/main.ts b/trainworld/app/src/main.ts
+index 313735e..1320ebb 100644
+--- a/trainworld/app/src/main.ts
++++ b/trainworld/app/src/main.ts
+@@ -671,7 +671,7 @@ effect(() => {
+ // changes nothing and still selects. Other tools keep their own clicks
+ // (the track tool's right click still ends a run, map/tools.ts).
+ const directionView = () => display.peek().trackColour === "direction" && tool.peek() === "select";
+-const directionClick = (x: number, y: number, lng: number, lat: number, action: "flip" | "twoWay"): boolean => {
++const directionClick = (x: number, y: number, lng: number, lat: number, action: "flip" | "twoWay" | "cycle"): boolean => {
+   if (!directionView()) return false;
+   const edge = tracksAt(overlay, x, y)[0];
+   if (edge === undefined) return false;
+@@ -688,6 +688,29 @@ map.on("contextmenu", (e) => {
+   if (d && Math.hypot(e.originalEvent.clientX - d.x, e.originalEvent.clientY - d.y) > 4) return; // a right drag pans
+   if (directionClick(e.point.x, e.point.y, e.lngLat.lng, e.lngLat.lat, "flip")) e.originalEvent.preventDefault();
+ });
++// MOD (touch): a phone has no right click and no Shift+click, so in the direction view a long press on track
++// turns it along, against, two-way, along again; the tap that follows the lift is no click
++{
++  const el = map.getContainer();
++  let timer = 0, from: { x: number; y: number; id: number } | null = null, fired = false;
++  const stop = () => { window.clearTimeout(timer); from = null; };
++  el.addEventListener("pointerdown", (e) => {
++    stop();
++    fired = false;
++    if (e.pointerType === "mouse" || !e.isPrimary || !directionView()) return;
++    from = { x: e.clientX, y: e.clientY, id: e.pointerId };
++    timer = window.setTimeout(() => {
++      const f = from;
++      from = null;
++      if (!f) return;
++      const r = el.getBoundingClientRect(), x = f.x - r.left, y = f.y - r.top, ll = map.unproject([x, y]);
++      if (directionClick(x, y, ll.lng, ll.lat, "cycle")) fired = true;
++    }, 500);
++  }, true);
++  el.addEventListener("pointermove", (e) => { if (from && e.pointerId === from.id && Math.hypot(e.clientX - from.x, e.clientY - from.y) > 10) stop(); }, true);
++  for (const k of ["pointerup", "pointercancel"]) el.addEventListener(k, () => stop(), true);
++  el.addEventListener("click", (e) => { if (fired) { fired = false; e.stopPropagation(); e.preventDefault(); } }, true);
++}
+ map.on("click", (e) => {
+   if (e.originalEvent.shiftKey && directionClick(e.point.x, e.point.y, e.lngLat.lng, e.lngLat.lat, "twoWay")) return;
+   if (tool.peek() === "trip") tripTool.click(e); // T-195
+diff --git a/trainworld/app/src/map/stopMarkers.ts b/trainworld/app/src/map/stopMarkers.ts
+index 02b86de..0024d30 100644
+--- a/trainworld/app/src/map/stopMarkers.ts
++++ b/trainworld/app/src/map/stopMarkers.ts
+@@ -18,7 +18,7 @@ import { t } from "../i18n";
+ import { effect } from "@preact/signals";
+ import type { Map as MlMap } from "maplibre-gl";
+ import { planStopsOf, type LineInput, type WorldView } from "../game/types";
+-import { lineDraft, loopTap, newLine, stopEditing } from "../game/ui";
++import { lineDraft, loopTap, newLine, oneWayTap, stopEditing } from "../game/ui";
+ import { world } from "../game/world";
+ import { halfFill } from "./halfDot";
+ import { headingOnScreen } from "./stopHeading";
+@@ -647,6 +647,8 @@ export class StopMarkers {
+       return;
+     }
+     this.hideTag();
++    // MOD: the touch One way button stands in for the Shift key
++    shift = shift || oneWayTap.peek();
+     // a shift-click on a stop keeps it a stop
+     if (!(shift && this.tierOf(id) === "on")) this.guessClick(id);
+     this.toggle(Number(id), shift);
+diff --git a/trainworld/app/src/map/tools.ts b/trainworld/app/src/map/tools.ts
+index 2895b1e..48ae40f 100644
+--- a/trainworld/app/src/map/tools.ts
++++ b/trainworld/app/src/map/tools.ts
+@@ -31,7 +31,7 @@ import { activeCity, worldFrameEpoch } from "../game/cities";
+ import { demandView } from "../game/demand";
+ import { settleNewLineColour } from "../game/lineColour";
+ import { metresBetween } from "../game/walks";
+-import { ask, autoRamp, buildLevel, buildTrackCount, buildTrackSpacing, clampBuildLevel, extraTrackGroups, buildPlatform, buildTramPlatform, buswayTrack, designSpeed, flyoverSpeed, highSpeed, inClickOrder, keepPlacing, lineDraft, newLine, quadTrack, selection, singleTrack, besideOn, snapping, snapMode, snapRealTram, snapRoads, snapStreets, stationKind, stationOnTram, stationOneTrack, tool, tramTrack } from "../game/ui";
++import { ask, oneWayTap, autoRamp, buildLevel, buildTrackCount, buildTrackSpacing, clampBuildLevel, extraTrackGroups, buildPlatform, buildTramPlatform, buswayTrack, designSpeed, flyoverSpeed, highSpeed, inClickOrder, keepPlacing, lineDraft, newLine, quadTrack, selection, singleTrack, besideOn, snapping, snapMode, snapRealTram, snapRoads, snapStreets, stationKind, stationOnTram, stationOneTrack, tool, tramTrack } from "../game/ui";
+ import { type Removable } from "../game/remove";
+ import { loadPlacesAt } from "../game/placeList";
+ import { warmStreetNames } from "./stationNames";
+@@ -1750,7 +1750,7 @@ export class Tools {
+       say(mobileDevice() ? tr("toolNotes.lineHint", { touch: true }) : tr("tools.lineHelp"));
+       return;
+     }
+-    this.toggleStop(hit, e.originalEvent.shiftKey);
++    this.toggleStop(hit, e.originalEvent.shiftKey || oneWayTap.peek());
+   }
+ 
+   /** v0.5 #9: a Shift+click on track while a line's stops are edited toggles a
+diff --git a/trainworld/app/src/map/trackLayout.ts b/trainworld/app/src/map/trackLayout.ts
+index 8846fd4..a2a4482 100644
+--- a/trainworld/app/src/map/trackLayout.ts
++++ b/trainworld/app/src/map/trackLayout.ts
+@@ -435,6 +435,8 @@ export function initialDirectionArrows(count: number, rightHand = false): number
+  * against (2, blue) and back. A plain click changes nothing there. From two-way
+  * (0) a flip lands on along; that case was not observed. */
+ export const flipDirection = (way: number): number => (way === 1 ? 2 : way === 2 ? 1 : 1);
++/** MOD (touch): a tap's way (no right click, no Shift+click): along, against, two-way, along again. */
++export const cycleDirection = (way: number): number => (way === 1 ? 2 : way === 2 ? 0 : 1);
+ /** Shift+clicking the arrow makes the track two-way (0; observed v0.5.0.2).
+  * The two-way state's arrow colour and label were not confirmed in the real
+  * game, so callers show it muted and say so where they document it. */
+diff --git a/trainworld/app/src/ui/ToolBar.tsx b/trainworld/app/src/ui/ToolBar.tsx
+index 3eca1d2..9792d23 100644
+--- a/trainworld/app/src/ui/ToolBar.tsx
++++ b/trainworld/app/src/ui/ToolBar.tsx
+@@ -17,7 +17,7 @@ import { autoRamp, buildAdvanced, buildLevel, buildLevels, buildTrackCount, buil
+ import { bpPicked, clearBpPicked, copyPickedToClipboard, onlyOneKind } from "../game/blueprintPick";
+ import { showBubbles } from "./DemandSelector";
+ import { costBackground } from "../map/trackTagRows";
+-import { directionArrowColour, flipDirection, trackCountCostFactor, twoWayDirection } from "../map/trackLayout";
++import { cycleDirection, directionArrowColour, flipDirection, trackCountCostFactor, twoWayDirection } from "../map/trackLayout";
+ import { levelTip, trackCountMult, trackCountMultText, unitPrice, upkeepAt } from "./trackPrice";
+ import { Icon, LevelButtons, Segmented, Stepper, TrackCountButtons } from "./widgets";
+ import { t, tRich } from "../i18n";
+@@ -76,16 +76,16 @@ function SpeedStepper({ sig = designSpeed, label = t("toolBar.targetSpeedLabel")
+ function DirectionArrows() {
+   const count = buildTrackCount.value;
+   const shown = shownBuildWays(count);
+-  const press = { timer: 0, fired: false };
++  const press = { timer: 0, fired: false, touch: false };
+   return (
+     <span class="tb-speed" role="group" aria-label={t("stationUpgrades.directionTip")}>
+       {shown.map((way, i) => (
+         <button key={i} class="btn icon" style={{ color: directionArrowColour(way) === "red" ? "#d33" : directionArrowColour(way) === "blue" ? "#36c" : "var(--muted)" }}
+           aria-label={way === 1 ? t("stationUpgrades.directionAlong") : way === 2 ? t("stationUpgrades.directionAgainst") : t("stationUpgrades.directionBoth")}
+           data-tip={t("stationUpgrades.directionTip")}
+-          onPointerDown={(e) => { if (e.pointerType === "mouse") return; press.fired = false; press.timer = window.setTimeout(() => { press.fired = true; setBuildWay(i, flipDirection(way)); }, 450); }}
++          onPointerDown={(e) => { press.touch = e.pointerType !== "mouse"; if (e.pointerType === "mouse") return; press.fired = false; press.timer = window.setTimeout(() => { press.fired = true; setBuildWay(i, flipDirection(way)); }, 450); }}
+           onPointerUp={() => window.clearTimeout(press.timer)} onPointerLeave={() => window.clearTimeout(press.timer)} onPointerCancel={() => window.clearTimeout(press.timer)}
+-          onClick={(e) => { if (press.fired) { press.fired = false; return; } if (e.shiftKey) setBuildWay(i, twoWayDirection()); }}
++          onClick={(e) => { if (press.fired) { press.fired = false; return; } if (e.shiftKey) setBuildWay(i, twoWayDirection()); else if (press.touch) setBuildWay(i, cycleDirection(way)); }}
+           onContextMenu={(e) => { e.preventDefault(); setBuildWay(i, flipDirection(way)); }}>
+           {way === 1 ? "\u2192" : way === 2 ? "\u2190" : "\u21c4"}
+         </button>
+diff --git a/trainworld/app/src/ui/ToolNotes.tsx b/trainworld/app/src/ui/ToolNotes.tsx
+index 3bf8984..3ab56c9 100644
+--- a/trainworld/app/src/ui/ToolNotes.tsx
++++ b/trainworld/app/src/ui/ToolNotes.tsx
+@@ -1,7 +1,7 @@
+ // Tool hints/messages at the map's bottom left; confirmations in a centered modal.
+ 
+ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+-import { ask, lineDraft, loopTap, selection, tool } from "../game/ui";
++import { ask, lineDraft, loopTap, oneWayTap, selection, tool } from "../game/ui";
+ import { linesByNum, notice, stationsById, world } from "../game/world";
+ import { cancelLink, linking } from "../game/links";
+ import { live } from "../map/live";
+@@ -93,7 +93,10 @@ function Notice() {
+   const draftLine = tl === "line" && draft.line !== null && world.value ? linesByNum(world.value).get(draft.line) : undefined;
+   // T-3118: with the Loop button on, what the next tap does
+   const looping = loopTap.value;
++  // MOD: with the One way button on, what the next taps do
++  const oneWaying = oneWayTap.value;
+   const hint = looping ? t("toolNotes.loopTap", { what: tl === "bus" ? "point" : tl === "ferry" ? "port" : "stop" }) // i18n-ignore (select values)
++    : oneWaying && tl === "line" ? t("toolNotes.oneWayTap")
+     : draftLine && world.value?.lineStats[draftLine.id]?.bus ? t("toolNotes.busHandHint", { touch })
+     : tl === "line" && draft.stops.length === 1 ? t("toolNotes.lineNext", { touch })
+     : tl === "trip" && sel?.kind === "trip" && !sel.to ? t("toolNotes.tripEnd", { touch })
+@@ -163,11 +166,23 @@ function Notice() {
+         <p class="stop-edit-head">
+           <span>{sq}{t("toolNotes.editing", { name: editing.name, stops: editing.stops.length })}</span>
+           <span class="bus-acts">
++            {touch && !world.value?.lineStats[editing.id]?.bus && (
++              <button class={"btn text" + (oneWaying ? " on" : "")} aria-pressed={oneWaying} onClick={() => (oneWayTap.value = !oneWaying)}>{t("toolNotes.oneWay")}</button>
++            )}
+             {loopButton(editing.stops.length >= 2 && !world.value?.lineStats[editing.id]?.bus)}
+             <button class="btn text" onClick={() => live.tools?.exit()}>{t("toolNotes.done")}</button>
+           </span>
+         </p>
+       )}
++      {/* MOD (touch): the same buttons while a new line is being drawn, not only when one's stops are edited */}
++      {!editing && touch && tl === "line" && draft.line === null && draft.stops.length >= 1 && (
++        <p class="stop-edit-head">
++          <span class="bus-acts">
++            <button class={"btn text" + (oneWaying ? " on" : "")} aria-pressed={oneWaying} onClick={() => (oneWayTap.value = !oneWaying)}>{t("toolNotes.oneWay")}</button>
++            {loopButton(draft.stops.length >= 2)}
++          </span>
++        </p>
++      )}
+       {hint && <p class="muted">{hint}</p>}
+       {show && <p class={n.bad ? "bad" : ""}>{n.text}</p>}
+     </div>
+diff --git a/trainworld/app/src/ui/inspector/StationUpgrades.tsx b/trainworld/app/src/ui/inspector/StationUpgrades.tsx
+index 363c709..5c6b2b2 100644
+--- a/trainworld/app/src/ui/inspector/StationUpgrades.tsx
++++ b/trainworld/app/src/ui/inspector/StationUpgrades.tsx
+@@ -21,7 +21,7 @@ import { Fragment } from "preact";
+ import { useEffect, useState } from "preact/hooks";
+ import { useClockQuery } from "../useClockQuery";
+ import { Chip } from "../widgets";
+-import { copyStationLayout, cyclePlatformMode, directionArrowColour, flipDirection, platformAddRefusal, taperedIslandPolygon, trackRows, type PlatformKind, type PlatformMode } from "../../map/trackLayout";
++import { copyStationLayout, cycleDirection, cyclePlatformMode, directionArrowColour, flipDirection, platformAddRefusal, taperedIslandPolygon, trackRows, type PlatformKind, type PlatformMode } from "../../map/trackLayout";
+ import { widenIslandAtStation } from "../../game/blueprintPick";
+ import { edgeWayLanes, edgeWayOf, encodeEdgeWayLanes, setEdgeWay, setStationPrefs, stationPrefs, stationPrefsOf, type StationPrefs } from "../../game/stationPrefs";
+ import { setOneWays } from "../../game/oneWay";
+@@ -407,8 +407,8 @@ export function StationPlatformDiagram({ s, addPlatformPriceM, addPlatformBlocke
+     const e = edges.reduce((a, b) => (b.lengthM > a.lengthM ? b : a));
+     selection.value = { kind: "track", edge: e.id };
+   };
+-  const dropPlatform = (i: number) => {
+-    if (dragFrom < 0 || dragFrom === i) return;
++  const dropPlatform = (i: number, from: number = dragFrom) => {
++    if (from < 0 || from === i) return;
+     // dragged onto the neighbouring track: the two become one island platform
+     // (ドラッグ島式化); the modes stay with their tracks. The real edits behind
+     // it (v0.5 #3): a one-track station gains its second platform track, so the
+@@ -420,7 +420,7 @@ export function StationPlatformDiagram({ s, addPlatformPriceM, addPlatformBlocke
+     // saved layout's and the tracks do not move.
+     if (s.one) void edit({ op: "stationTracks", node: s.num, one: false }, true);
+     void widenIslandAtStation(s.num);
+-    setKinds(Array.from({ length: tracks }, (_, j) => (j === i || j === dragFrom ? "island" : kinds[j])));
++    setKinds(Array.from({ length: tracks }, (_, j) => (j === i || j === from ? "island" : kinds[j])));
+     setDragFrom(-1);
+   };
+   // Y字分岐の先細り島式 (v0.5 #43, round 8): where two tracks leave this
+@@ -490,7 +490,8 @@ export function StationPlatformDiagram({ s, addPlatformPriceM, addPlatformBlocke
+         const wayLabel = way === 1 ? t("stationUpgrades.directionAlong") : way === 2 ? t("stationUpgrades.directionAgainst") : t("stationUpgrades.directionBoth");
+         return (
+         <Fragment key={r.track}>
+-          <button class="btn text" style={{ display: "flex", gap: "6px", alignItems: "center", background: "none", textAlign: "left" as const }}
++          <div style={{ display: "flex", gap: "4px", alignItems: "stretch" }}>
++          <button class="btn text" style={{ display: "flex", gap: "6px", alignItems: "center", background: "none", textAlign: "left" as const, flex: 1 }}
+             aria-label={`${t("stationUpgrades.trackRow", { track: r.track, way: r.compass })} ${wayLabel}`}
+             data-tip={t("stationUpgrades.directionTip")}
+             onPointerDown={pressStart(i, way)} onPointerUp={pressEnd} onPointerLeave={pressEnd} onPointerCancel={pressEnd}
+@@ -501,6 +502,13 @@ export function StationPlatformDiagram({ s, addPlatformPriceM, addPlatformBlocke
+             </span>
+             <span>{t("stationUpgrades.trackRow", { track: r.track, way: r.compass })}{way === 0 ? ` ${t("stationUpgrades.directionBoth")}` : ""}</span>
+           </button>
++          {/* MOD (touch): the way a right click, Shift+click and a long press give, by a tap */}
++          <button class="btn icon" aria-label={t("stationUpgrades.wayCycle")} data-tip={t("stationUpgrades.wayCycle")}
++            style={{ minWidth: "32px", color: directionArrowColour(way) === "red" ? "#d33" : directionArrowColour(way) === "blue" ? "#36c" : "var(--muted)" }}
++            onClick={() => setWay(i, cycleDirection(way))}>
++            {way === 0 ? "\u21c4" : arrow[r.compass]}
++          </button>
++          </div>
+           {mode !== "none" ? (
+             <button class="btn text" draggable
+               style={{ display: "flex", gap: "4px", alignItems: "center", background: "#2f6fd0", color: "#fff", borderRadius: "4px", minHeight: "14px", padding: "1px 6px", width: "100%", cursor: "grab" }}
+@@ -521,6 +529,13 @@ export function StationPlatformDiagram({ s, addPlatformPriceM, addPlatformBlocke
+               {t("stationUpgrades.clickAddPlatform")}
+             </button>
+           )}
++          {/* MOD (touch): the island a drag onto the next track makes, by a tap */}
++          {mode !== "none" && kinds[i] !== "island" && [i - 1, i + 1].some((j) => j >= 0 && j < tracks && modeOf(j) !== "none") && (
++            <button class="btn text" style={zoneStyle}
++              onClick={() => dropPlatform([i - 1, i + 1].find((j) => j >= 0 && j < tracks && modeOf(j) !== "none")!, i)}>
++              {t("stationUpgrades.makeIsland")}
++            </button>
++          )}
+           {mode !== "none" && addPlatformPriceM !== undefined && (
+             <button class="btn text" style={zoneStyle} onClick={() => clickAddPlatform(i)}>
+               {t("stationUpgrades.addPlatform", { price: money(addPlatformPriceM * 1e6) })}
