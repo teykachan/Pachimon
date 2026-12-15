@@ -1,0 +1,150 @@
+diff --git a/trainworld/sim/src/track/perdir.rs b/trainworld/sim/src/track/perdir.rs
+--- a/trainworld/sim/src/track/perdir.rs
++++ b/trainworld/sim/src/track/perdir.rs
+@@ -146,6 +146,20 @@
+         out
+     }
+ 
++    /// MOD (bay): the two one-way stations of `s`'s complex, one each way, when `s` is a plain station beside them (a middle
++    /// or turnback track between an up and a down track): where a line that runs through `s` stops, trains running on
++    /// those tracks. None for any other station, for a complex with more or fewer one-way stations, or with two that
++    /// serve the same way.
++    pub fn bay_legs(&self, s: u32) -> Option<[u32; 2]> {
++        if !self.is_station(s) || self.trackless(s) || self.leg_heading(s).is_some() {
++            return None;
++        }
++        let legs: Vec<u32> = self.complex_of(s).into_iter().filter(|&m| m != s && self.is_station(m) && self.leg_heading(m).is_some()).collect();
++        let [a, b] = legs[..] else { return None };
++        let (ha, hb) = (self.leg_heading(a)?, self.leg_heading(b)?);
++        ((ha - hb).cos() < -WAY_COS).then_some([a, b])
++    }
++
+     /// MOD (sub platform): the platform beside station `n` that trains step aside at, when the player joined the two
+     /// into one complex (a link or a station building): a main and its sub. None where there is none.
+     pub fn sub_of(&self, n: u32) -> Option<u32> {
+diff --git a/trainworld/sim/src/track/wasm/legs.rs b/trainworld/sim/src/track/wasm/legs.rs
+--- a/trainworld/sim/src/track/wasm/legs.rs
++++ b/trainworld/sim/src/track/wasm/legs.rs
+@@ -174,6 +174,53 @@
+     flatten(net, &s, &legs, memo, ones)
+ }
+ 
++/// MOD (bay): a line that reverses at an interior stop which is the middle (turnback) track of a complex with an up and
++/// a down one-way station, as through trains cannot use it: the stop made those two, each served by the run along its
++/// track, when that route turns back fewer times. None for no such stop or no gain. (Only an end of a line turns
++/// round at a station by choice.)
++pub(super) fn unbay(net: &Network, stops: &[u32], path: &[u32], ones: &[(u32, u8)]) -> Option<(Vec<u32>, Vec<u32>)> {
++    if closed(stops) || stops.len() < 3 || path.is_empty() {
++        return None;
++    }
++    let turns: Vec<u32> = net.path_reversals(path).into_iter().map(|k| net.path_nodes(path[k]).0).collect();
++    let mut new: Vec<u32> = vec![];
++    let mut any = false;
++    for (k, &s) in stops.iter().enumerate() {
++        match net.bay_legs(s).filter(|_| k > 0 && k + 1 < stops.len() && turns.contains(&s)) {
++            Some(pair) => {
++                any = true;
++                for x in pair {
++                    if !new.contains(&x) {
++                        new.push(x);
++                    }
++                }
++            }
++            None => new.push(s),
++        }
++    }
++    if !any {
++        return None;
++    }
++    let (skel, legs) = split(net, &new)?;
++    let (st, pa) = flatten(net, &skel, &legs, &mut HopMemo::new(), ones)?;
++    (net.path_reversals(&pa).len() < net.path_reversals(path).len()).then_some((st, pa))
++}
++
++/// `unbay` for every open rail line of a loaded save (hand ordered or not). Whether any changed.
++pub(super) fn unbay_lines(net: &mut Network) -> bool {
++    let mut changed = false;
++    for l in 0..net.line_count() as u32 {
++        if !net.line_ok(l) || net.line_bus[l as usize].is_some() || net.line_ferry[l as usize].is_some() {
++            continue;
++        }
++        let Some((stops, path)) = unbay(net, net.line_stops(l), net.line_path(l), net.line_ones(l)) else { continue };
++        let mut d = net.line_data(l).unwrap();
++        (d.stops, d.path) = (stops, path);
++        changed |= net.set_line(l, Some(d)).is_ok();
++    }
++    changed
++}
++
+ /// Every open rail line of a loaded save, not ordered by hand, with its one-way stations where
+ /// `ordered` puts them: saved before the rule, a line could reach one only by turning back and
+ /// looping the pair. Whether any changed.
+diff --git a/trainworld/sim/src/track/wasm/lines.rs b/trainworld/sim/src/track/wasm/lines.rs
+--- a/trainworld/sim/src/track/wasm/lines.rs
++++ b/trainworld/sim/src/track/wasm/lines.rs
+@@ -1408,6 +1408,20 @@
+ /// unless the player set its order by hand (`hand`, T-2895). A loop stops at every pass of a station
+ /// it stops at (T-3122, `every_pass`).
+ fn edited_stops(net: &Network, stops: &[u32], hand: bool, ones: &[(u32, u8)]) -> Option<(Vec<u32>, Vec<u32>)> {
++    // MOD (bay): a turnback track in the middle of a through line is its up and down tracks' stations (before a
++    // straighter order would make it an end of the line)
++    let given = distinct_stops(stops);
++    if !closed(&given) && given.len() >= 3 {
++        if let Some(path) = net.route(&given, ones) {
++            if let Some(r) = super::legs::unbay(net, &given, &path, ones) {
++                return Some(r);
++            }
++        }
++    }
++    edited_stops_plain(net, stops, hand, ones)
++}
++
++fn edited_stops_plain(net: &Network, stops: &[u32], hand: bool, ones: &[(u32, u8)]) -> Option<(Vec<u32>, Vec<u32>)> {
+     let stops = distinct_stops(stops);
+     // MOD (one station): two one-track platforms of a complex serving a way each are one stop
+     let stops = if closed(&stops) { stops } else { net.drop_side_mates(&stops) };
+diff --git a/trainworld/sim/src/track/wasm.rs b/trainworld/sim/src/track/wasm.rs
+--- a/trainworld/sim/src/track/wasm.rs
++++ b/trainworld/sim/src/track/wasm.rs
+@@ -1003,7 +1003,7 @@
+                 if level <= save::OLD_STATION_WAYS && self.w.net.pin_station_runs() {
+                     self.w.reload();
+                 }
+-                if reroute_against_ways(&mut self.w.net) | stop_every_pass(&mut self.w.net) | legs::straighten_legs(&mut self.w.net) {
++                if reroute_against_ways(&mut self.w.net) | stop_every_pass(&mut self.w.net) | legs::straighten_legs(&mut self.w.net) | legs::unbay_lines(&mut self.w.net) {
+                     self.w.reload();
+                 }
+                 // T-2669: the last game's lines' prices are not this one's; the app sends them again
+diff --git a/trainworld/sim/src/track/wasm/oneleg_tests.rs b/trainworld/sim/src/track/wasm/oneleg_tests.rs
+--- a/trainworld/sim/src/track/wasm/oneleg_tests.rs
++++ b/trainworld/sim/src/track/wasm/oneleg_tests.rs
+@@ -830,3 +830,29 @@
+         }
+     }
+ }
++
++/// MOD (bay): a stop at the turnback track in the middle of a three-track station, between an up and a down one-way
++/// track, in the middle of a through line: trains run on the one-way tracks and stop there, so the line neither turns
++/// back there nor runs out and round to come back.
++#[test]
++fn a_middle_track_stop_in_a_through_line_is_the_up_and_down_stations() {
++    for right_hand in [true, false] {
++        let mut a = pair_track(right_hand, 40.0);
++        let j0 = node_near(&a, 2000.0, 0.0);
++        assert_eq!(a.add_route(&ends(at_node(&a, j0), free(3000.0, 0.0)), &[], 1, false), 0, "{}", a.issues());
++        let (p, q) = (end_station(&mut a, 0.0, 0.0), end_station(&mut a, 6000.0, 0.0));
++        let (n, s, m) = (station_near(&mut a, 3000.0, 40.0), station_near(&mut a, 3000.0, -40.0), station_near(&mut a, 3000.0, 0.0));
++        assert!(a.w.net.leg_heading(n).is_some() && a.w.net.leg_heading(s).is_some() && a.w.net.leg_heading(m).is_none());
++        assert!(a.w.net.bay_legs(m).is_some(), "the middle track's complex has the up and the down station");
++        let l = new_line(&mut a, &[p, m, q]);
++        let net = &a.w.net;
++        let ls = &a.w.svc.lines[l as usize];
++        assert!(ls.ok, "{}", a.issues());
++        assert!(net.path_reversals(net.line_path(l)).is_empty(), "no turn back: {:?}", net.line_stops(l));
++        assert!(!net.line_stops(l).contains(&m), "the middle track is no stop of a line running through: {:?}", net.line_stops(l));
++        assert_served_once(&a, l, &[n, s], &format!("right hand {right_hand}"));
++        // as an end of the line it stays a stop, where trains turn
++        let l2 = new_line(&mut a, &[p, m]);
++        assert!(a.w.net.line_stops(l2).contains(&m), "{:?}", a.w.net.line_stops(l2));
++    }
++}
