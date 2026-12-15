@@ -57,9 +57,6 @@ jobs:
                     for p in $(ls trainsworld-*.patch 2>/dev/null | sort -V); do
             echo "Patching $p"; patch -p1 --binary --forward -d "$ROOT" < "$p"
           done
-          for p in $(ls trainsworld-*.patch 2>/dev/null | sort -V); do
-            echo "Patching $p"; patch -p1 --binary --forward -d "$ROOT" < "$p"
-          done
           echo "ROOT=$ROOT" >> "$GITHUB_ENV"
           echo "Source: $ROOT"
 
