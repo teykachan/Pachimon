@@ -1,0 +1,12 @@
+diff --git a/trainworld/app/src/ui/inspector/schedule.tsx b/trainworld/app/src/ui/inspector/schedule.tsx
+--- a/trainworld/app/src/ui/inspector/schedule.tsx
++++ b/trainworld/app/src/ui/inspector/schedule.tsx
+@@ -201,7 +201,7 @@
+         {wrap(<Stepper wide jump jumpUnit={t("schedule.minUnit")} label={t("schedule.headwayLabel")} value={short ? <span class="bad">{headwayText(auto[lev])}</span> : headwayText(auto[lev])} onStep={(s) => stepRowHeadway(l.id, lev, s)}
+           tipDown={changeTip(counts, lev, autoTrainsFor(trip, nextHeadway(auto[lev], -1), lim, loop), st, others, l.id)}
+           tipUp={changeTip(counts, lev, autoTrainsFor(trip, nextHeadway(auto[lev], 1), lim, loop), st, others, l.id)}
+-          type={{ text: auto[lev] ? String(+(auto[lev] / 60).toFixed(2)) : "0", set: (v) => setRowHeadway(l.id, lev, headwayFromMinutes(v)), tip: short && wlimit ? t("schedule.limitWait", { text: limitText(wlimit, v), vehicle: v }) : undefined }} />)}
++          type={{ text: auto[lev] ? String(+(auto[lev] / 60).toFixed(2)) : "0", set: (v) => setRowHeadway(l.id, lev, headwayFromMinutes(v)), tip: short && limit ? t("schedule.limitWait", { text: limitText(limit, v), vehicle: v }) : undefined }} />)}
+       </td>
+     </>
+   );
