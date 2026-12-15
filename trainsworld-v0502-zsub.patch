@@ -1,0 +1,226 @@
+diff --git a/trainworld/sim/src/track/net.rs b/trainworld/sim/src/track/net.rs
+index a15e1c8..f9fa3b7 100644
+--- a/trainworld/sim/src/track/net.rs
++++ b/trainworld/sim/src/track/net.rs
+@@ -763,6 +763,9 @@ pub struct Network {
+     pub node_upgrades: Vec<u8>,
+     /// `StationData::one` (T-3332).
+     pub node_one: Vec<u8>,
++    /// MOD (sub platform): per station, the other platform of its joined complex that it can pass trains at
++    /// (`refresh_subs`), `u32::MAX` for none; shorter than the nodes until first worked out.
++    pub node_sub: Vec<u32>,
+     /// `StationData::fare` (T-3740).
+     pub node_fare: Vec<u32>,
+     /// `StationData::own` (T-3759).
+diff --git a/trainworld/sim/src/track/net/store.rs b/trainworld/sim/src/track/net/store.rs
+index e8e4b3e..bc0c1c9 100644
+--- a/trainworld/sim/src/track/net/store.rs
++++ b/trainworld/sim/src/track/net/store.rs
+@@ -58,6 +58,7 @@ impl Network {
+             node_off: vec![],
+             node_upgrades: vec![],
+             node_one: vec![],
++            node_sub: vec![],
+             node_fare: vec![],
+             node_own: vec![],
+             node_berth: vec![],
+@@ -338,6 +339,7 @@ impl Network {
+         let p = [a.min(b), a.max(b)];
+         if !self.links.contains(&p) {
+             self.links.push(p);
++            self.refresh_subs();
+         }
+         true
+     }
+@@ -346,6 +348,7 @@ impl Network {
+         let p = [a.min(b), a.max(b)];
+         let n = self.links.len();
+         self.links.retain(|&q| q != p);
++        self.refresh_subs();
+         self.links.len() != n
+     }
+     /// T-4048: the separated pairs (`apart`) whose two ends are both stations now.
+diff --git a/trainworld/sim/src/track/overtake.rs b/trainworld/sim/src/track/overtake.rs
+index 0e06dee..9874e04 100644
+--- a/trainworld/sim/src/track/overtake.rs
++++ b/trainworld/sim/src/track/overtake.rs
+@@ -34,7 +34,7 @@ const MEMO: usize = 8;
+ /// Station `n` has passing tracks that work: on double track (constructed), with a platform.
+ pub fn passing_at(net: &Network, n: u32) -> bool {
+     let i = n as usize;
+-    net.node_platform[i] > 0 && net.node_upgrades[i] & upgrades::PASSING != 0 && active_node_tracks(net, n) > 1
++    net.node_platform[i] > 0 && ((net.node_upgrades[i] & upgrades::PASSING != 0 && active_node_tracks(net, n) > 1) || net.sub_of(n).is_some())
+ }
+ 
+ /// A place along a stretch where either run stops, or its end.
+diff --git a/trainworld/sim/src/track/overtake/tests.rs b/trainworld/sim/src/track/overtake/tests.rs
+index 7c8a212..d2de639 100644
+--- a/trainworld/sim/src/track/overtake/tests.rs
++++ b/trainworld/sim/src/track/overtake/tests.rs
+@@ -271,3 +271,44 @@ fn a_rare_local_behind_a_frequent_express_settles() {
+     }
+     assert!(took < 5.0, "the settle took {took:.1} s");
+ }
++
++/// MOD (sub platform): beside each of B to F, a station of another track the player joined to it (a link) is its sub: the
++/// complex lets the express by as passing tracks at B to F do, the platforms' load and the timetable the same.
++#[test]
++fn a_joined_sub_platform_lets_the_express_by() {
++    let (mut w, n, local, express) = shinkansen();
++    let (mut p, pn, plocal, pexpress) = shinkansen();
++    set_passing(&mut p, &pn[1..6], true);
++    // the sub platforms' own track, 40 m north, alongside
++    let m: Vec<u32> = (0..7).map(|k| super::super::tests::node(&mut w, k as f64 * 30_000.0, 40.0, 0)).collect();
++    for k in 0..6 {
++        super::super::tests::edge(&mut w, m[k], m[k + 1], &[], 0).unwrap();
++    }
++    for &x in &m {
++        station(&mut w, x, 400);
++    }
++    for k in 1..6 {
++        assert_eq!(w.net.sub_of(n[k]), None, "not joined yet: {k}");
++        assert!(w.net.link(n[k], m[k]));
++        assert_eq!(w.net.sub_of(n[k]), Some(m[k]), "joined: {k}");
++        assert_eq!(w.net.sub_of(m[k]), Some(n[k]), "and the other way: {k}");
++    }
++    assert_eq!(w.net.sub_of(n[0]), None);
++    // any edit works the timetable out again
++    let mut d = w.net.station_data(n[1]).unwrap();
++    d.upgrades |= upgrades::WAITING_ROOM;
++    w.apply(Op::Station { node: n[1], data: Some(d) }).unwrap();
++    same_as_global(&w, "subs");
++    for lev in [HIGH, MEDIUM] {
++        let (a, b) = (over(&w, express, lev), over(&p, pexpress, lev));
++        eprintln!("level {lev}: subs {a:.2?} passing tracks {b:.2?}; local {:.2?} / {:.2?}", over(&w, local, lev), over(&p, plocal, lev));
++        assert!(a.iter().zip(&b).all(|(x, y)| (x - y).abs() < 0.2), "level {lev}: the express as with passing tracks: {a:?} against {b:?}");
++        assert!(a.iter().all(|&x| x < 1.0 + 3.0), "level {lev}: the express is let by: {a:?}");
++    }
++    // a saved game keeps the links, so the subs come back with it
++    let back = super::super::save::decode(&super::super::save::encode(&w.net)).unwrap();
++    assert!((1..6).all(|k| back.sub_of(n[k]) == Some(m[k])), "saved and loaded");
++    // taking the link away puts the express back behind the local
++    assert!(w.net.unlink(n[2], m[2]));
++    assert_eq!(w.net.sub_of(n[2]), None);
++}
+diff --git a/trainworld/sim/src/track/perdir.rs b/trainworld/sim/src/track/perdir.rs
+index 82e9cc4..be6f9cc 100644
+--- a/trainworld/sim/src/track/perdir.rs
++++ b/trainworld/sim/src/track/perdir.rs
+@@ -11,6 +11,11 @@ use super::net::{match_stops, path_dir, path_edge, Network};
+ /// Riders change on foot between stations up to this far apart (demand `Params::xfer_walk_m`),
+ /// ground m: how far a run's own platform may be from the stop's when the two are no complex.
+ const WAY_WALK_M: f64 = 300.0;
++/// MOD (sub platform): a sub runs within this of parallel to its main (cosine), sideways from it by this much
++/// (ground m), and level with it along the track within its platform's length.
++const SUB_COS: f64 = 0.94;
++const SUB_MIN_M: f64 = 3.0;
++const SUB_MAX_M: f64 = 120.0;
+ /// A station runs a run's way when its track there is within 60 degrees of the run's heading.
+ const WAY_COS: f64 = 0.5;
+ 
+@@ -113,6 +118,61 @@ impl Network {
+         c.next().is_none().then_some(first)
+     }
+ 
++    /// MOD (sub platform): the platform beside station `n` that trains step aside at, when the player joined the two
++    /// into one complex (a link or a station building): a main and its sub. None where there is none.
++    pub fn sub_of(&self, n: u32) -> Option<u32> {
++        self.node_sub.get(n as usize).copied().filter(|&m| m != u32::MAX)
++    }
++
++    /// MOD (sub platform): works out every station's sub (`sub_of`) from the track as it stands: of the stations the
++    /// player joined to it, the nearest whose platform runs beside its own, parallel and level with it, serving the
++    /// same way (two one-way stations running opposite ways are the two platforms of one station, `leg_mate`, not
++    /// a main and a sub). Called after every edit and a load, so the timetable and the platforms' load see it.
++    pub fn refresh_subs(&mut self) {
++        let count = self.node_count();
++        let mut sub = vec![u32::MAX; count];
++        let mut pairs: Vec<[u32; 2]> = self.links_live().collect();
++        for b in self.buildings.iter().flatten().filter(|b| b.corners.len() >= 3) {
++            let v: Vec<u32> = super::building::members(self, &b.corners);
++            for (i, &a) in v.iter().enumerate() {
++                for &c in &v[i + 1..] {
++                    pairs.push([a.min(c), a.max(c)]);
++                }
++            }
++        }
++        pairs.sort_unstable();
++        pairs.dedup();
++        let mut best = vec![f64::INFINITY; count];
++        for [a, b] in pairs {
++            for (n, m) in [(a, b), (b, a)] {
++                let (i, j) = (n as usize, m as usize);
++                if !self.is_station(n) || !self.is_station(m) || self.trackless(n) || self.trackless(m) || self.node_kind(n).spec().family != self.node_kind(m).spec().family {
++                    continue;
++                }
++                let k = (self.k_at(self.node_y[i]) + self.k_at(self.node_y[j])) / 2.0;
++                let (dx, dy) = ((self.node_x[j] - self.node_x[i]) / k, (self.node_y[j] - self.node_y[i]) / k);
++                let th = self.node_heading[i];
++                let (along, lat) = (dx * th.cos() + dy * th.sin(), (-dx * th.sin() + dy * th.cos()).abs());
++                let c = (self.node_heading[j] - th).cos();
++                let reach = self.node_platform[i].max(self.node_platform[j]) as f64;
++                // beside: level with it along the track, off it sideways, running parallel
++                if c.abs() < SUB_COS || lat < SUB_MIN_M || lat > SUB_MAX_M || along.abs() > reach.max(SUB_MIN_M) {
++                    continue;
++                }
++                // both one-way: the same way (two opposite are one station's two platforms); one two-way: any
++                let (hn, hm) = (self.leg_heading(n), self.leg_heading(m));
++                if hn.is_some() && hm.is_some() && c < 0.0 {
++                    continue;
++                }
++                if lat < best[i] {
++                    best[i] = lat;
++                    sub[i] = m;
++                }
++            }
++        }
++        self.node_sub = sub;
++    }
++
+     /// T-3565: whether station `s` is a one-way station (`leg_heading`): a stop of its own, served
+     /// once a round trip by the run along its track, never paired with one on the other leg (T-3605).
+     pub fn leg_stop(&self, s: u32) -> bool {
+diff --git a/trainworld/sim/src/track/save.rs b/trainworld/sim/src/track/save.rs
+index bf8eb12..db6136a 100644
+--- a/trainworld/sim/src/track/save.rs
++++ b/trainworld/sim/src/track/save.rs
+@@ -1748,6 +1748,7 @@ fn decode_read_at(bytes: &[u8], level: u32) -> Result<(Network, usize), String>
+         fold_manual(&mut net, l);
+     }
+     bump_tram_dwell(&mut net);
++    net.refresh_subs();
+     net.take_touch();
+     Ok((net, bytes.len() - r.1 + unknown))
+ }
+diff --git a/trainworld/sim/src/track/wasm/buildings.rs b/trainworld/sim/src/track/wasm/buildings.rs
+index 6297cad..3430c7e 100644
+--- a/trainworld/sim/src/track/wasm/buildings.rs
++++ b/trainworld/sim/src/track/wasm/buildings.rs
+@@ -45,6 +45,7 @@ impl TrackApi {
+         }
+         let id = self.w.net.buildings.len() as u32;
+         self.w.net.buildings.push(Some(Building { name: name.trim().to_string(), corners: c }));
++        self.w.net.refresh_subs();
+         self.kept.note_extras();
+         self.building_last = (id, price);
+         0
+@@ -86,6 +87,7 @@ impl TrackApi {
+             return self.refuse(Issue::NoSuchBuilding { building: id });
+         }
+         self.w.net.buildings[id as usize] = None;
++        self.w.net.refresh_subs();
+         self.kept.note_extras();
+         self.issues.clear();
+         self.money_short = None;
+diff --git a/trainworld/sim/src/track/world.rs b/trainworld/sim/src/track/world.rs
+index 4f8413c..020e36c 100644
+--- a/trainworld/sim/src/track/world.rs
++++ b/trainworld/sim/src/track/world.rs
+@@ -2378,6 +2378,7 @@ impl TrackWorld {
+     fn services_after(&mut self, t: &super::net::Touch, der: super::net::Derived, a: &Ahead) -> Dirty {
+         // T-3542: rows that split or join the slots work every line out again, as a load does
+         let old_slots = self.net.period_slot();
++        self.net.refresh_subs();
+         let reslotted = self.net.refresh_slots();
+         // T-3542: a line whose hours fall into the slots otherwise (its hours, its rows) settles
+         // afresh: what kept it no longer says where its rates go
