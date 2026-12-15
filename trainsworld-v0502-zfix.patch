@@ -1,0 +1,45 @@
+diff --git a/trainworld/app/src/main.ts b/trainworld/app/src/main.ts
+index abdefd5..313735e 100644
+--- a/trainworld/app/src/main.ts
++++ b/trainworld/app/src/main.ts
+@@ -60,6 +60,7 @@ import { stationIndexOf, tripAt } from "./map/network";
+ import { cityOverview } from "./map/intercityView";
+ import { Overlay } from "./map/overlay";
+ import { carryGrids, pick, tracksAt } from "./map/pick";
++import { setCullReader } from "./map/oneWayMarks";
+ import { floorAt } from "./map/buildingFloors";
+ import { carryEdgeGrid } from "./map/snapIndex";
+ import { timed } from "./game/stepTimes";
+@@ -394,6 +395,7 @@ window.addEventListener("online", retryDownloads);
+ // v0.5 #121: a page restored from the back/forward cache may get no visibilitychange, yet its
+ // downloads were suspended the same way; retry those too
+ window.addEventListener("pageshow", (e) => { if (e.persisted) retryDownloads(); });
++setCullReader(() => !!display.peek().visibleOnly);
+ watchFigures(() => client.unansweredSince(), demandStuckSince); // T-3314
+ // T-895, T-1196: a game opened from the saves panel (the page reloaded into it) fits its network
+ if (urlChoice?.slot || (urlChoice?.pending && !urlChoice.game)) client.fitNextGame();
+diff --git a/trainworld/app/src/map/oneWayMarks.ts b/trainworld/app/src/map/oneWayMarks.ts
+index ef96b8c..53a54ee 100644
+--- a/trainworld/app/src/map/oneWayMarks.ts
++++ b/trainworld/app/src/map/oneWayMarks.ts
+@@ -10,7 +10,10 @@ import type { Strokes } from "./network";
+ import { kAtY } from "./geo";
+ import { BAND_M_RANGE, BAND_RANGE, BAND_STRIDE } from "./lineBands";
+ import { compileOptional, PROJECT_GLSL, PROJECT_UNIFORMS, setCamera, uniforms, type LocalCamera } from "./gl";
+-import { display } from "../game/ui";
++// The clock worker loads this file too (map/network.ts), so it must not import game/ui.ts (the page's settings, document and
++// localStorage): the page hands the setting over with `setCullReader` (main.ts).
++let cullReader: () => boolean = () => false;
++export const setCullReader = (f: () => boolean) => { cullReader = f; };
+ 
+ /** A run of one-way track whose marks all sit nearer a stop than this, ground metres, gets one mark that ignores stop clearance. */
+ const LONE_CLEAR_M = 100;
+@@ -424,7 +427,7 @@ export class OneWayChevrons {
+     gl.uniform1f(u.u_dpr, dpr);
+     gl.uniform1i(u.u_sel, s.sel);
+     gl.uniform3fv(u.u_rgb, s.rgb ?? [1, 1, 1]);
+-    gl.uniform1i(u.u_cull, display.peek().visibleOnly ? 1 : 0); // v0.5 #119
++    gl.uniform1i(u.u_cull, cullReader() ? 1 : 0); // v0.5 #119
+     gl.bindVertexArray(this.vao);
+     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.count);
+     gl.bindVertexArray(null);
