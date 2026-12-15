@@ -1,0 +1,53 @@
+diff --git a/trainworld/sim/src/track/perdir.rs b/trainworld/sim/src/track/perdir.rs
+index 0fd479d..b83801d 100644
+--- a/trainworld/sim/src/track/perdir.rs
++++ b/trainworld/sim/src/track/perdir.rs
+@@ -118,8 +118,8 @@ impl Network {
+         c.next().is_none().then_some(first)
+     }
+ 
+-    /// MOD (one station): stations `a` and `b` are the two one-track platforms of one complex, each serving the way the other
+-    /// does not (`way_group`): a line given either stops at the other for the runs the first's platform is not on, so
++    /// MOD (one station): stations `a` and `b` are two one-track platforms of one group (`way_group`: a complex, or near enough
++    /// to walk across), each serving the way the other does not: a line given either stops at the other for the runs the first's platform is not on, so
+     /// listing both is one stop (`drop_side_mates`).
+     pub fn side_mates(&self, a: u32, b: u32) -> bool {
+         let ok = |n: u32| self.node_ok(n) && self.is_station(n) && !self.trackless(n) && self.leg_heading(n).is_none();
+@@ -128,7 +128,7 @@ impl Network {
+         }
+         let way = |n: u32| self.one_side(n).map(|w| self.node_heading[n as usize] + if w == 0 { 0.0 } else { PI });
+         let (Some(x), Some(y)) = (way(a), way(b)) else { return false };
+-        (x - y).cos() < -WAY_COS && self.complex_of(a).contains(&b)
++        (x - y).cos() < -WAY_COS && self.way_group(a).contains(&b)
+     }
+ 
+     /// MOD (one station): `stops` with each interior stop dropped that is the other platform of one an earlier interior stop
+diff --git a/trainworld/sim/src/track/wasm/perdir_tests.rs b/trainworld/sim/src/track/wasm/perdir_tests.rs
+index 31a73d4..f245f1a 100644
+--- a/trainworld/sim/src/track/wasm/perdir_tests.rs
++++ b/trainworld/sim/src/track/wasm/perdir_tests.rs
+@@ -136,18 +136,19 @@ fn t3348_one_track_pair_on_double_stops_both_ways() {
+ /// each, or a stop list with both) is one stop: the line does not go on to its end, turn back and loop to reach the other.
+ #[test]
+ fn one_track_pair_listed_twice_is_one_stop() {
+-    for right_hand in [true, false] {
++    // side by side in one complex, and 250 m on along the track, not in the complex but within a walk (`way_group`)
++    for (right_hand, wx) in [(true, 1650.0), (false, 1650.0), (true, 1750.0), (false, 1750.0)] {
+         let mut a = api(right_hand);
+         assert_eq!(a.add_route(&ends(free(0.0, 0.0), free(4000.0, 0.0)), &[], 2, false), 0, "{}", a.issues());
+         let (p, q) = (end_station(&mut a, 0.0, 0.0), end_station(&mut a, 4000.0, 0.0));
+         a.set_station_one(&[1500.0, -5.0]);
+         let e = station_near(&mut a, 1500.0, 0.0);
+-        a.set_station_one(&[1650.0, 5.0]);
+-        let w = station_near(&mut a, 1650.0, 0.0);
++        a.set_station_one(&[wx, 5.0]);
++        let w = station_near(&mut a, wx, 0.0);
+         a.set_station_one(&[]);
+-        assert!(a.w.net.complex_of(e).contains(&w));
++        assert_eq!(a.w.net.complex_of(e).contains(&w), wx < 1700.0, "complex only when close");
+         for by_set in [false, true] {
+-            let what = format!("right hand {right_hand}, set {by_set}");
++            let what = format!("right hand {right_hand}, w at {wx}, set {by_set}");
+             let l = a.new_line_id();
+             assert_eq!(a.set_line_with_trains(l, &[p, e, q], 4, 2, 0, 30.0, 180.0, 0, 0, "L".into()), 0, "{what}: {}", a.issues());
+             if by_set {
