@@ -1,0 +1,111 @@
+diff --git a/trainworld/sim/src/track/perdir.rs b/trainworld/sim/src/track/perdir.rs
+index be6f9cc..0fd479d 100644
+--- a/trainworld/sim/src/track/perdir.rs
++++ b/trainworld/sim/src/track/perdir.rs
+@@ -118,6 +118,34 @@ impl Network {
+         c.next().is_none().then_some(first)
+     }
+ 
++    /// MOD (one station): stations `a` and `b` are the two one-track platforms of one complex, each serving the way the other
++    /// does not (`way_group`): a line given either stops at the other for the runs the first's platform is not on, so
++    /// listing both is one stop (`drop_side_mates`).
++    pub fn side_mates(&self, a: u32, b: u32) -> bool {
++        let ok = |n: u32| self.node_ok(n) && self.is_station(n) && !self.trackless(n) && self.leg_heading(n).is_none();
++        if a == b || !ok(a) || !ok(b) || self.node_kind(a).spec().family != self.node_kind(b).spec().family {
++            return false;
++        }
++        let way = |n: u32| self.one_side(n).map(|w| self.node_heading[n as usize] + if w == 0 { 0.0 } else { PI });
++        let (Some(x), Some(y)) = (way(a), way(b)) else { return false };
++        (x - y).cos() < -WAY_COS && self.complex_of(a).contains(&b)
++    }
++
++    /// MOD (one station): `stops` with each interior stop dropped that is the other platform of one an earlier interior stop
++    /// already has (`side_mates`); the runs find the platform on their own track.
++    pub fn drop_side_mates(&self, stops: &[u32]) -> Vec<u32> {
++        let n = stops.len();
++        let mut out: Vec<u32> = vec![];
++        for (j, &s) in stops.iter().enumerate() {
++            let interior = j > 0 && j + 1 < n;
++            if interior && out.iter().enumerate().any(|(i, &o)| i > 0 && self.side_mates(o, s)) {
++                continue;
++            }
++            out.push(s);
++        }
++        out
++    }
++
+     /// MOD (sub platform): the platform beside station `n` that trains step aside at, when the player joined the two
+     /// into one complex (a link or a station building): a main and its sub. None where there is none.
+     pub fn sub_of(&self, n: u32) -> Option<u32> {
+diff --git a/trainworld/sim/src/track/wasm.rs b/trainworld/sim/src/track/wasm.rs
+index ea91135..dcbd6f6 100644
+--- a/trainworld/sim/src/track/wasm.rs
++++ b/trainworld/sim/src/track/wasm.rs
+@@ -1617,6 +1617,10 @@ fn order_cost(net: &Network, path: &[u32]) -> f64 {
+ /// The line's stops with `station` inserted where its path costs least (`order_cost`), and that
+ /// path (`TrackApi::insert_stop`). None if the line is not there.
+ fn best_insert(net: &Network, line: u32, station: u32, memo: &mut HopMemo) -> Option<(Vec<u32>, Vec<u32>)> {
++    // MOD (one station): the other platform of a station on the line already is that stop
++    if net.line_ok(line) && !closed(net.line_stops(line)) && net.line_stops(line).iter().enumerate().any(|(i, &s)| i > 0 && i + 1 < net.line_stops(line).len() && net.side_mates(s, station)) {
++        return Some((net.line_stops(line).to_vec(), net.line_path(line).to_vec()));
++    }
+     let (stops, path) = best_insert_one(net, line, station, memo)?;
+     // MOD (one station): the other platform of a joined pair of one-way stations goes in with it
+     if !net.line_hand[line as usize] {
+diff --git a/trainworld/sim/src/track/wasm/lines.rs b/trainworld/sim/src/track/wasm/lines.rs
+index 1b2383e..51a308e 100644
+--- a/trainworld/sim/src/track/wasm/lines.rs
++++ b/trainworld/sim/src/track/wasm/lines.rs
+@@ -1409,6 +1409,8 @@ fn distinct_stops(stops: &[u32]) -> Vec<u32> {
+ /// it stops at (T-3122, `every_pass`).
+ fn edited_stops(net: &Network, stops: &[u32], hand: bool, ones: &[(u32, u8)]) -> Option<(Vec<u32>, Vec<u32>)> {
+     let stops = distinct_stops(stops);
++    // MOD (one station): two one-track platforms of a complex serving a way each are one stop
++    let stops = if closed(&stops) { stops } else { net.drop_side_mates(&stops) };
+     // T-3565: one-way stations where the track puts them
+     if !hand {
+         if let Some(r) = super::legs::ordered(net, &stops, &mut HopMemo::new(), ones) {
+diff --git a/trainworld/sim/src/track/wasm/perdir_tests.rs b/trainworld/sim/src/track/wasm/perdir_tests.rs
+index 457d7c1..31a73d4 100644
+--- a/trainworld/sim/src/track/wasm/perdir_tests.rs
++++ b/trainworld/sim/src/track/wasm/perdir_tests.rs
+@@ -131,3 +131,39 @@ fn t3348_one_track_pair_on_double_stops_both_ways() {
+         assert!(a.line_stop_ways(l).is_empty(), "served both ways");
+     }
+ }
++
++/// MOD (one station): the two one-track stations of a complex on double track serve a way each, so listing both (a click on
++/// each, or a stop list with both) is one stop: the line does not go on to its end, turn back and loop to reach the other.
++#[test]
++fn one_track_pair_listed_twice_is_one_stop() {
++    for right_hand in [true, false] {
++        let mut a = api(right_hand);
++        assert_eq!(a.add_route(&ends(free(0.0, 0.0), free(4000.0, 0.0)), &[], 2, false), 0, "{}", a.issues());
++        let (p, q) = (end_station(&mut a, 0.0, 0.0), end_station(&mut a, 4000.0, 0.0));
++        a.set_station_one(&[1500.0, -5.0]);
++        let e = station_near(&mut a, 1500.0, 0.0);
++        a.set_station_one(&[1650.0, 5.0]);
++        let w = station_near(&mut a, 1650.0, 0.0);
++        a.set_station_one(&[]);
++        assert!(a.w.net.complex_of(e).contains(&w));
++        for by_set in [false, true] {
++            let what = format!("right hand {right_hand}, set {by_set}");
++            let l = a.new_line_id();
++            assert_eq!(a.set_line_with_trains(l, &[p, e, q], 4, 2, 0, 30.0, 180.0, 0, 0, "L".into()), 0, "{what}: {}", a.issues());
++            if by_set {
++                assert_eq!(a.set_stops(l, &[p, e, w, q]), 0, "{what}: {}", a.issues());
++            } else {
++                assert_eq!(a.add_stop(l, w), 0, "{what}: {}", a.issues());
++            }
++            let stops = a.w.net.line_stops(l).to_vec();
++            assert_eq!(stops.len(), 3, "{what}: one stop for the two platforms: {stops:?}");
++            assert!(!a.w.net.line_broken[l as usize], "{what}");
++            let ls = &a.w.svc.lines[l as usize];
++            assert!(ls.ok, "{what}");
++            let at: Vec<u32> = (0..2).map(|r| svc_stop(&a, l, r, 1)).collect();
++            assert!(at.contains(&e) && at.contains(&w), "{what}: each run its own platform, {at:?}");
++            assert!(ls.runs.iter().all(|r| !r.pass.contains(&true)), "{what}: nobody passes");
++            assert!(ls.runs.iter().all(|r| r.len < 4600.0), "{what}: no loop to the end and back: {:.0} {:.0}", ls.runs[0].len, ls.runs[1].len);
++        }
++    }
++}
