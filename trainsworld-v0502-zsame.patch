@@ -1,0 +1,154 @@
+diff --git a/trainworld/sim/src/track/perdir.rs b/trainworld/sim/src/track/perdir.rs
+index 162fbf4..82e9cc4 100644
+--- a/trainworld/sim/src/track/perdir.rs
++++ b/trainworld/sim/src/track/perdir.rs
+@@ -95,6 +95,24 @@ impl Network {
+         Some(self.node_heading[i] + if p.side[k] == 1 { 0.0 } else { PI })
+     }
+ 
++    /// MOD (one station): the one-way station the player joined to one-way station `s` (a link or a station building,
++    /// never the distance rule alone) that serves the other way, when there is exactly one: the other platform of one
++    /// station. A line given one is given the other (`insert_mate`), and one taken out takes the other.
++    pub fn leg_mate(&self, s: u32) -> Option<u32> {
++        let h = self.leg_heading(s)?;
++        let family = self.node_kind(s).spec().family;
++        let joined = |m: u32| {
++            self.links_live().any(|p| p == [s.min(m), s.max(m)])
++                || self.buildings.iter().flatten().any(|b| b.corners.len() >= 3 && { let v = super::building::members(self, &b.corners); v.contains(&s) && v.contains(&m) })
++        };
++        let mut c = (0..self.node_count() as u32)
++            .filter(|&m| m != s && self.is_station(m) && !self.trackless(m) && self.node_kind(m).spec().family == family)
++            .filter(|&m| self.leg_heading(m).is_some_and(|g| (g - h).cos() < -WAY_COS) && joined(m));
++        // with two or more to choose from the player picks, by clicking the ones wanted
++        let first = c.next()?;
++        c.next().is_none().then_some(first)
++    }
++
+     /// T-3565: whether station `s` is a one-way station (`leg_heading`): a stop of its own, served
+     /// once a round trip by the run along its track, never paired with one on the other leg (T-3605).
+     pub fn leg_stop(&self, s: u32) -> bool {
+diff --git a/trainworld/sim/src/track/wasm.rs b/trainworld/sim/src/track/wasm.rs
+index 78967ca..ea91135 100644
+--- a/trainworld/sim/src/track/wasm.rs
++++ b/trainworld/sim/src/track/wasm.rs
+@@ -1617,6 +1617,19 @@ fn order_cost(net: &Network, path: &[u32]) -> f64 {
+ /// The line's stops with `station` inserted where its path costs least (`order_cost`), and that
+ /// path (`TrackApi::insert_stop`). None if the line is not there.
+ fn best_insert(net: &Network, line: u32, station: u32, memo: &mut HopMemo) -> Option<(Vec<u32>, Vec<u32>)> {
++    let (stops, path) = best_insert_one(net, line, station, memo)?;
++    // MOD (one station): the other platform of a joined pair of one-way stations goes in with it
++    if !net.line_hand[line as usize] {
++        if let Some(m) = net.leg_mate(station).filter(|m| !stops.contains(m)) {
++            if let Some(r) = legs::insert(net, &stops, m, memo, net.line_ones(line)) {
++                return Some(r);
++            }
++        }
++    }
++    Some((stops, path))
++}
++
++fn best_insert_one(net: &Network, line: u32, station: u32, memo: &mut HopMemo) -> Option<(Vec<u32>, Vec<u32>)> {
+     if !net.line_ok(line) {
+         return None;
+     }
+diff --git a/trainworld/sim/src/track/wasm/lines.rs b/trainworld/sim/src/track/wasm/lines.rs
+index 7e56881..1b2383e 100644
+--- a/trainworld/sim/src/track/wasm/lines.rs
++++ b/trainworld/sim/src/track/wasm/lines.rs
+@@ -166,7 +166,22 @@ impl TrackApi {
+     /// (a reversal falls on a stop), for a loop's last stop, and below two stops; a loop's first
+     /// stop goes with every visit of its station and the loop closes on the next (v0.5).
+     pub fn drop_stop(&mut self, id: u32, i: u32) -> u32 {
+-        self.drop_stops(id, i as usize, i as usize)
++        // MOD (one station): the other platform of a joined pair of one-way stations goes with it
++        let mate = self.w.net.line_data(id).and_then(|d| {
++            let m = self.w.net.leg_mate(*d.stops.get(i as usize)?)?;
++            (!closed(&d.stops) && d.stops.len() > 3).then(|| d.stops.iter().position(|&x| x == m)).flatten()
++        });
++        let Some(j) = mate.filter(|&j| j != i as usize) else { return self.drop_stops(id, i as usize, i as usize) };
++        let Some(mut d) = self.w.net.line_data(id) else { return self.refuse(Issue::NoSuchLine { line: id }) };
++        for k in [(i as usize).max(j), (i as usize).min(j)] {
++            let Some((stops, path)) = dropped(&self.w.net, &d, k, k) else { return self.refuse(Issue::LinePath { line: id }) };
++            d.stops = stops;
++            d.path = path;
++        }
++        if !settle_ones(&self.w.net, &mut d) {
++            return self.refuse(Issue::LinePath { line: id });
++        }
++        self.run_stop_edit(Op::Line { id, data: Some(d) })
+     }
+     /// T-1791: end the line at stop `i`: every stop past it toward the nearer end goes, and the path
+     /// is cut there (the last stop's end when the two are level).
+@@ -398,7 +413,7 @@ impl TrackApi {
+     /// T-4097: the line tool's plain click on a stop: every visit of `station` out (`without_stop`), the path found
+     /// again as `set_stops` finds it.
+     pub fn take_stop(&mut self, id: u32, station: u32) -> u32 {
+-        let stops = self.w.net.line_data(id).map_or(vec![], |d| without_stop(&d.stops, station));
++        let stops = self.w.net.line_data(id).map_or(vec![], |d| without_mate(&self.w.net, &d.stops, station));
+         self.set_stops(id, &stops)
+     }
+     /// T-4097: the edges (path order) the line's path would take once `take_stop` takes `station` out, read while the
+@@ -410,7 +425,7 @@ impl TrackApi {
+         if d.bus.is_some() || d.ferry.is_some() || !d.stops.contains(&station) {
+             return vec![];
+         }
+-        let Some((stops, path)) = edited_stops(net, &without_stop(&d.stops, station), d.hand, &d.ones) else { return vec![] };
++        let Some((stops, path)) = edited_stops(net, &without_mate(net, &d.stops, station), d.hand, &d.ones) else { return vec![] };
+         (d.stops, d.path) = (stops, path);
+         if !settle_ones(net, &mut d) {
+             return vec![];
+@@ -1523,6 +1538,15 @@ fn drawn_edges(net: &Network, line: u32, stops: &[u32], path: &[u32], ones: &[(u
+ 
+ /// T-4097: `stops` with every visit of `station` out; a loop that loses its first stop closes again on its new first
+ /// stop (T-3050).
++/// MOD (one station): `without_stop`, and the other platform of a joined pair of one-way stations with it.
++fn without_mate(net: &Network, stops: &[u32], station: u32) -> Vec<u32> {
++    let out = without_stop(stops, station);
++    match net.leg_mate(station) {
++        Some(m) if !closed(stops) && out.len() > 2 => without_stop(&out, m),
++        _ => out,
++    }
++}
++
+ fn without_stop(stops: &[u32], station: u32) -> Vec<u32> {
+     let mut out: Vec<u32> = stops.iter().copied().filter(|&s| s != station).collect();
+     if closed(stops) && out.len() >= 2 && out[0] != out[out.len() - 1] {
+diff --git a/trainworld/sim/src/track/wasm/oneleg_tests.rs b/trainworld/sim/src/track/wasm/oneleg_tests.rs
+index 46c0fb4..35b8929 100644
+--- a/trainworld/sim/src/track/wasm/oneleg_tests.rs
++++ b/trainworld/sim/src/track/wasm/oneleg_tests.rs
+@@ -799,3 +799,34 @@ fn t3711_one_way_stop_on_double_track() {
+         assert!(!ls.runs[0].passes(1) && ls.runs[1].passes(1), "right hand {right_hand}: served the way the line goes");
+     }
+ }
++
++/// MOD (one station): the two one-way stations of a joined pair (a link) are one station to a line: clicking either puts
++/// both in, each served by the run along its leg, and taking either out (a map click or the panel) takes both. Unjoined
++/// they stay stops of their own (T-3605).
++#[test]
++fn one_station_pair_goes_in_and_out_together() {
++    for right_hand in [true, false] {
++        for by_drop in [false, true] {
++            let (mut a, [p, q, n, s]) = pair(right_hand, 250.0);
++            let what = format!("right hand {right_hand}, drop {by_drop}");
++            let l = new_line(&mut a, &[p, q]);
++            assert_eq!(a.add_stop(l, n), 0, "{what}: {}", a.issues());
++            assert_eq!(a.w.net.line_stops(l), &[p, n, q][..], "{what}: unjoined, the one clicked");
++            assert_eq!(a.take_stop(l, n), 0, "{what}: {}", a.issues());
++            assert_eq!(a.link_stations(n, s), 0, "{what}: {}", a.issues());
++            assert_eq!(a.w.net.leg_mate(n), Some(s), "{what}");
++            assert_eq!(a.w.net.leg_mate(s), Some(n), "{what}");
++            let l = new_line(&mut a, &[p, q]);
++            assert_eq!(a.add_stop(l, n), 0, "{what}: {}", a.issues());
++            assert_eq!(a.w.net.line_stops(l).len(), 4, "{what}: {:?}", a.w.net.line_stops(l));
++            assert_served_once(&a, l, &[n, s], &format!("{what}, one clicked"));
++            let k = a.w.net.line_stops(l).iter().position(|&x| x == s).unwrap();
++            if by_drop {
++                assert_eq!(a.drop_stop(l, k as u32), 0, "{what}: {}", a.issues());
++            } else {
++                assert_eq!(a.take_stop(l, s), 0, "{what}: {}", a.issues());
++            }
++            assert_eq!(a.w.net.line_stops(l), &[p, q][..], "{what}: both out");
++        }
++    }
++}
