@@ -1,0 +1,367 @@
+--- a/trainworld/app/src/game/boarding.ts
++++ b/trainworld/app/src/game/boarding.ts
+@@ -218,6 +218,17 @@
+   if (on) next.add(lineId); else next.delete(lineId);
+   articulatedLines.value = next;
+ }
++/** MOD (seated buses): a bus line's fixed seat count (small 10, large 50; no standing), by line id; the page's copy of
++ * the line preference (ui/inspector/linePrefs.ts keeps it), read by `vehicleCars`. */
++export const BUS_SMALL_SEATS = 10;
++export const BUS_LARGE_SEATS = 50;
++export const busSeatLines = signal<ReadonlyMap<string, number>>(new Map());
++export const busSeatsOf = (lineId: string): number => busSeatLines.value.get(lineId) ?? 0;
++export function setBusSeats(lineId: string, seats: number): void {
++  const next = new Map(busSeatLines.value);
++  if (seats > 0) next.set(lineId, seats); else next.delete(lineId);
++  busSeatLines.value = next;
++}
+ /** An articulated bus's price as a share of a standard bus's (approximation: the changelog
+  * gives its riders, not its price; capacity alone is 120/70). */
+ export const BUS_ARTIC_PRICE_SHARE = BUS_ARTIC_RIDERS / BUS_RIDERS;
+--- a/trainworld/app/src/game/types.ts
++++ b/trainworld/app/src/game/types.ts
+@@ -136,6 +136,8 @@
+   articulated?: true;
+   /** MOD: the line takes seated riders only: no more than it has seats, not its crush */
+   seatsOnly?: true;
++  /** MOD: a bus line's fixed seats, no standing: 10 (small bus) or 50 (large bus) */
++  busSeats?: 10 | 50;
+   only?: Record<string, number>;
+ }
+ 
+@@ -175,6 +177,7 @@
+   articulated: boolean;
+   articulatedRiders: 120;
+   seatsOnly?: boolean;
++  busSeats?: number;
+   only: { station: number; run: 0 | 1; kind: 1 | 2 }[];
+ }
+ 
+--- a/trainworld/app/src/game/vehicle.ts
++++ b/trainworld/app/src/game/vehicle.ts
+@@ -2,7 +2,7 @@
+ // names a line's vehicle takes the noun from here, so a tram is never called a train.
+ 
+ import { t } from "../i18n";
+-import { BUS_ARTIC_CARS, BUS_CARS, isArticulated } from "./boarding";
++import { BUS_ARTIC_CARS, BUS_CARS, busSeatsOf, isArticulated, SEATS_PER_CAR } from "./boarding";
+ import { BOATS, boatOf } from "./boats";
+ import type { LineStats } from "./types";
+ 
+@@ -18,7 +18,7 @@
+   const v = vehicleOf(st);
+   // v0.5: an articulated bus line's buses hold 120, a standard bus 70 (game/boarding.ts);
+   // boats hold 240/720/1,920 by size (game/boats.ts `BOATS`)
+-  return v === "boat" ? BOATS[boatOf(st.bus)].cars : v === "bus" ? (lineId && isArticulated(lineId) ? BUS_ARTIC_CARS : BUS_CARS) : st.cars;
++  return v === "boat" ? BOATS[boatOf(st.bus)].cars : v === "bus" ? (lineId && busSeatsOf(lineId) > 0 ? busSeatsOf(lineId) / SEATS_PER_CAR : lineId && isArticulated(lineId) ? BUS_ARTIC_CARS : BUS_CARS) : st.cars;
+ };
+ 
+ /** Other words a line's name may start with for its own mode, besides the player's language's noun. */
+--- a/trainworld/app/src/i18n/context.json
++++ b/trainworld/app/src/i18n/context.json
+@@ -3729,6 +3729,9 @@
+   "busInspector.ridersTip": "v0.5 real-game UI label: {riders} riders",
+   "schedulePanel.addTrain": "v0.5 real-game UI label: Add a train",
+   "schedulePanel.evenSpacing": "v0.5 real-game UI label: Even spacing with other lines",
++  "busInspector.largeBus": "Bus vehicle button: a large bus with 50 seats and no standing. Short.",
++  "busInspector.smallBus": "Bus vehicle button: a small bus with 10 seats and no standing. Short.",
++  "busInspector.seatsTip": "Hover on the large/small bus button: its seat count; riders cannot stand.",
+   "schedulePanel.seatsOnly": "Small toggle button in a line's schedule panel: the line takes seated riders only, no more than it has seats (a reserved-seat service). Short.",
+   "schedulePanel.seatsOnlyTip": "Hover on the capacity-only toggle of a line's schedule panel.",
+   "schedulePanel.exact": "v0.5 real-game UI label: Exact",
+--- a/trainworld/app/src/i18n/messages/en.json
++++ b/trainworld/app/src/i18n/messages/en.json
+@@ -3726,6 +3726,9 @@
+   "busInspector.vehicle": "Vehicle",
+   "busInspector.standard": "Standard",
+   "busInspector.articulated": "Articulated",
++  "busInspector.largeBus": "Large bus",
++  "busInspector.smallBus": "Small bus",
++  "busInspector.seatsTip": "{seats} seats, no standing",
+   "busInspector.ridersTip": "{riders} riders",
+   "schedulePanel.addTrain": "Add a train",
+   "schedulePanel.evenSpacing": "Even spacing with other lines",
+--- a/trainworld/app/src/i18n/messages/ja.json
++++ b/trainworld/app/src/i18n/messages/ja.json
+@@ -3726,6 +3726,9 @@
+   "busInspector.vehicle": "車両",
+   "busInspector.standard": "標準",
+   "busInspector.articulated": "連節",
++  "busInspector.largeBus": "大型バス",
++  "busInspector.smallBus": "小型バス",
++  "busInspector.seatsTip": "座席{seats}、立席なし",
+   "busInspector.ridersTip": "乗客{riders}人",
+   "schedulePanel.addTrain": "列車を追加",
+   "schedulePanel.evenSpacing": "他の路線と均等間隔",
+--- a/trainworld/app/src/ui/inspector/BusInspector.tsx
++++ b/trainworld/app/src/ui/inspector/BusInspector.tsx
+@@ -39,9 +39,9 @@
+ import { AverageSpeed, boatsBought, busesBought, PastDay, Schedule, useLinePeriods } from "./schedule";
+ import { LineTitle, useLineTitle } from "./LineTitle";
+ import { afterCopy } from "../../game/lineGroups";
+-import { BUS_ARTIC_RIDERS, BUS_RIDERS, isArticulated, setArticulated } from "../../game/boarding";
++import { BUS_ARTIC_RIDERS, BUS_LARGE_SEATS, BUS_RIDERS, BUS_SMALL_SEATS, busSeatsOf, isArticulated, setArticulated } from "../../game/boarding";
+ import { ONLY_NEXT, ONLY_TIP, OnlyArrow, OnlyIcon } from "./stopOnly";
+-import { withLinePrefs } from "./linePrefs";
++import { setPrefs, withLinePrefs } from "./linePrefs";
+ 
+ /** What a bus stands at a stop that is no train station, s (`bus::STREET_DWELL_S`). */
+ const STREET_STAND_S = 20;
+@@ -389,12 +389,13 @@
+  * takes the lanes away; picking BRT runs standard buses in them. */
+ function BusVehicle({ l, st, bus }: { l: LineInput; st: LineStats; bus: ClockBus }) {
+   const artic = isArticulated(l.id);
++  const seats = busSeatsOf(l.id);
+   const asked = shown<boolean | null>("line:" + l.num, "brt", null);
+   const brt = asked ?? (bus.brt || bus.brtBp);
+   const built = brt && asked === null && bus.brt && bus.built;
+   const pending = asked === null && bus.built && bus.brtBp;
+   const q = useLineQuote(pending ? l.num : null);
+-  const kind = brt ? "brt" : artic ? "artic" : "standard";
++  const kind = brt ? "brt" : seats === BUS_LARGE_SEATS ? "large" : seats === BUS_SMALL_SEATS ? "small" : artic ? "artic" : "standard";
+   const setBrt = (to: boolean) => {
+     void edit(withLinePrefs({ op: "busBrt", line: l.num, on: to }, l.id)).then((a) => {
+       if (!a.ok) return;
+@@ -404,6 +405,7 @@
+   };
+   const pick = (to: string) => {
+     if (to === kind) return;
++    setPrefs(l.id, { busSeats: to === "large" ? BUS_LARGE_SEATS : to === "small" ? BUS_SMALL_SEATS : 0 });
+     setArticulated(l.id, to === "artic");
+     if ((to === "brt") !== brt) setBrt(to === "brt");
+   };
+@@ -436,6 +438,8 @@
+         options={[
+           ["standard", <span data-tip={standardTip()}>{t("busInspector.standard")}</span>],
+           ["artic", <span data-tip={ridersTip(BUS_ARTIC_RIDERS)}>{t("busInspector.articulated")}</span>],
++          ["large", <span data-tip={t("busInspector.seatsTip", { seats: BUS_LARGE_SEATS })}>{t("busInspector.largeBus")}</span>],
++          ["small", <span data-tip={t("busInspector.seatsTip", { seats: BUS_SMALL_SEATS })}>{t("busInspector.smallBus")}</span>],
+           ["brt", <span data-tip={brtTip}>{t("busInspector.brt")}</span>],
+         ]}
+         value={kind}
+--- a/trainworld/app/src/ui/inspector/linePrefs.ts
++++ b/trainworld/app/src/ui/inspector/linePrefs.ts
+@@ -15,7 +15,7 @@
+ // reads as none.
+ 
+ import { signal } from "@preact/signals";
+-import { articulatedLines, setArticulated } from "../../game/boarding";
++import { articulatedLines, busSeatLines, setArticulated, setBusSeats } from "../../game/boarding";
+ import type { SavedLinePrefs, SimLinePrefsPayload } from "../../game/types";
+ 
+ export type { SimLinePrefsPayload };
+@@ -47,6 +47,8 @@
+   articulated: boolean;
+   /** MOD: no more riders than the line has seats, not its crush */
+   seatsOnly: boolean;
++  /** MOD: a bus line's fixed seats, no standing: 0 ordinary buses, 10 small, 50 large */
++  busSeats: 0 | 10 | 50;
+   /** direction-specific board/alight only by `${stationId}:${run}`: 1 board, 2 alight */
+   only: Record<string, number>;
+ }
+@@ -54,7 +56,7 @@
+ export const emptyPrefs = (): LinePrefs => ({
+   platform: {}, exactOn: false, out: [], back: [], waypoints: [], noAutoCrossover: false,
+   hideMarks: false, offsetS: 0, offsetWeekendS: 0, even: false, exactDay: false,
+-  departures: null, departuresWeekend: null, articulated: false, seatsOnly: false, only: {},
++  departures: null, departuresWeekend: null, articulated: false, seatsOnly: false, busSeats: 0, only: {},
+ });
+ 
+ /** The save form of `p`: defaults dropped, so a line at its defaults writes nothing
+@@ -77,6 +79,7 @@
+   if (p.departuresWeekend?.length) out.departuresWeekend = [...p.departuresWeekend].sort((a, b) => a - b);
+   if (p.articulated) out.articulated = true;
+   if (p.seatsOnly) out.seatsOnly = true;
++  if (p.busSeats) out.busSeats = p.busSeats;
+   const only = Object.fromEntries(Object.entries(p.only).filter(([, n]) => n === 1 || n === 2));
+   if (Object.keys(only).length) out.only = only;
+   return out;
+@@ -94,7 +97,7 @@
+     exactDay: !!s.exactDay,
+     departures: s.departures ? [...s.departures] : null,
+     departuresWeekend: s.departuresWeekend ? [...s.departuresWeekend] : null,
+-    articulated: !!s.articulated, seatsOnly: !!s.seatsOnly, only: { ...(s.only ?? {}) },
++    articulated: !!s.articulated, seatsOnly: !!s.seatsOnly, busSeats: s.busSeats ?? 0, only: { ...(s.only ?? {}) },
+   };
+ }
+ 
+@@ -131,6 +134,7 @@
+     articulated: p.articulated,
+     articulatedRiders: 120,
+     seatsOnly: p.seatsOnly,
++    busSeats: p.busSeats,
+     only: keyedOf(p.only, (n): n is 1 | 2 => n === 1 || n === 2)
+       .map(({ station, run, n }) => ({ station, run, kind: n })),
+   };
+@@ -169,6 +173,7 @@
+   m.set(id, next);
+   linePrefs.value = m;
+   if (patch.articulated !== undefined) mirrorArticulated(id, next.articulated);
++  if (patch.busSeats !== undefined) setBusSeats(id, next.busSeats);
+   sink?.(id, { ...savedPrefsOf(next), sim: simPrefsPayload(next) });
+   return next;
+ }
+@@ -179,6 +184,7 @@
+   const m = new Map<string, LinePrefs>();
+   for (const [id, s] of Object.entries(saved)) m.set(id, prefsFromSaved(s));
+   linePrefs.value = m;
++  busSeatLines.value = new Map([...m].filter(([, p]) => p.busSeats).map(([id, p]) => [id, p.busSeats]));
+   mirroring = true;
+   try { articulatedLines.value = new Set([...m].filter(([, p]) => p.articulated).map(([id]) => id)); }
+   finally { mirroring = false; }
+--- a/trainworld/app/src/workers/linePrefsSim.ts
++++ b/trainworld/app/src/workers/linePrefsSim.ts
+@@ -13,7 +13,7 @@
+ //    nOut, nBack, nPlatforms, nWaypoints, nOnly, nDepartures, nDeparturesWeekend,
+ //    outStops..., backStops..., platforms (station, run, platform)...,
+ //    waypoints..., only (station, run, kind)..., departuresS..., departuresWeekendS...]
+-// flags: 1 exactOn, 2 noAutoCrossover, 4 even, 8 exactDay, 16 articulated, 32 seatsOnly.
++// flags: 1 exactOn, 2 noAutoCrossover, 4 even, 8 exactDay, 16 articulated, 32 seatsOnly, 64 busSeats (articulatedRiders is then the seat count).
+ 
+ import type { SavedLinePrefs, SimLinePrefsPayload } from "../game/types";
+ 
+@@ -21,7 +21,7 @@
+ export const defaultSimLinePrefs = (): SimLinePrefsPayload => ({
+   v: 1, exactOn: false, outStops: [], backStops: [], platforms: [], waypoints: [],
+   noAutoCrossover: false, offsetS: 0, offsetWeekendS: 0, even: false, exactDay: false,
+-  departuresS: null, departuresWeekendS: null, articulated: false, articulatedRiders: 120, seatsOnly: false, only: [],
++  departuresS: null, departuresWeekendS: null, articulated: false, articulatedRiders: 120, seatsOnly: false, busSeats: 0, only: [],
+ });
+ 
+ const nodeOf = (id: string): number | null => {
+@@ -73,6 +73,7 @@
+     articulated: !!s.articulated,
+     articulatedRiders: 120,
+     seatsOnly: !!s.seatsOnly,
++    busSeats: s.busSeats === 10 || s.busSeats === 50 ? s.busSeats : 0,
+     only: keyedOf(s.only, (n): n is 1 | 2 => n === 1 || n === 2)
+       .map(({ station, run, n }) => ({ station, run, kind: n })),
+   };
+@@ -138,12 +139,13 @@
+   const platforms = triples(o.platforms, "platform", 1, 3), only = triples(o.only, "kind", 1, 2);
+   const departures = deps(o.departuresS), departuresWeekend = deps(o.departuresWeekendS);
+   const flags = (o.exactOn === true ? 1 : 0) | (o.noAutoCrossover === true ? 2 : 0)
+-    | (o.even === true ? 4 : 0) | (o.exactDay === true ? 8 : 0) | (o.articulated === true ? 16 : 0) | (o.seatsOnly === true ? 32 : 0);
++    | (o.even === true ? 4 : 0) | (o.exactDay === true ? 8 : 0) | (o.articulated === true ? 16 : 0) | (o.seatsOnly === true ? 32 : 0)
++    | (o.busSeats === 10 || o.busSeats === 50 ? 64 : 0);
+   const packed = new Float64Array(12 + out.length + back.length + platforms.length + waypoints.length
+     + only.length + (departures?.length ?? 0) + (departuresWeekend?.length ?? 0));
+   packed.set([
+     1, flags, offsetOf(o.offsetS as number), offsetOf(o.offsetWeekendS as number),
+-    whole(o.articulatedRiders, 0, 100_000) ?? 120,
++    o.busSeats === 10 || o.busSeats === 50 ? o.busSeats : (whole(o.articulatedRiders, 0, 100_000) ?? 120),
+     out.length, back.length, platforms.length / 3, waypoints.length, only.length / 3,
+     departures ? departures.length : -1, departuresWeekend ? departuresWeekend.length : -1,
+   ]);
+--- a/trainworld/app/src/workers/saveFile.ts
++++ b/trainworld/app/src/workers/saveFile.ts
+@@ -311,6 +311,7 @@
+     const departuresWeekend = deps(o.departuresWeekend); if (departuresWeekend) p.departuresWeekend = departuresWeekend;
+     if (o.articulated === true) p.articulated = true;
+     if (o.seatsOnly === true) p.seatsOnly = true;
++    if (o.busSeats === 10 || o.busSeats === 50) p.busSeats = o.busSeats;
+     const only = keyed(o.only, 1, 2); if (only) p.only = only;
+     if (Object.keys(p).length) out[line] = p;
+   }
+--- a/trainworld/sim/src/track/line_prefs.rs
++++ b/trainworld/sim/src/track/line_prefs.rs
+@@ -86,6 +86,8 @@
+     /// MOD (reserved seats): the line takes no more riders than it has seats (`SEATS_PER_CAR` a car, a bus's and a
+     /// boat's in the same proportion to their crush): a vehicle full of seated riders leaves the rest waiting.
+     pub seats_only: bool,
++    /// MOD (seated buses): a bus line's fixed seat count, no standing (10 small, 50 large); 0 when it runs ordinary buses.
++    pub bus_seats: u32,
+     pub only: Vec<OnlyPref>,
+ }
+ 
+--- a/trainworld/sim/src/track/service.rs
++++ b/trainworld/sim/src/track/service.rs
+@@ -153,6 +153,8 @@
+     pub articulated_riders: u32,
+     /// MOD (reserved seats): the line takes riders only up to its seats, `crush` being that (linePrefs `seats_only`).
+     pub seats_only: bool,
++    /// MOD (seated buses): a bus's fixed seats and no standing (0: ordinary buses; linePrefs `bus_seats`).
++    pub bus_seats: u32,
+     /// v0.5 linePrefs: platform track choices, read by the capacity pass's platform resources.
+     pub platform_prefs: Vec<super::line_prefs::PlatformPref>,
+ }
+@@ -186,7 +188,7 @@
+     }
+     /// Riders a train, bus or boat takes at crush: where the line takes none but seated riders (`seats_only`), its seats.
+     pub fn crush(&self) -> f64 {
+-        if self.seats_only { self.full_crush() * super::boarding::SEATS_PER_CAR / super::boarding::CRUSH_PER_CAR } else { self.full_crush() }
++        if self.is_bus() && self.bus_seats > 0 { self.bus_seats as f64 } else if self.seats_only { self.full_crush() * super::boarding::SEATS_PER_CAR / super::boarding::CRUSH_PER_CAR } else { self.full_crush() }
+     }
+     /// What a train, bus or boat holds at crush (150%), whatever the line's limit.
+     fn full_crush(&self) -> f64 {
+@@ -195,6 +197,7 @@
+     /// Riders a train, bus or boat takes at its rated load (100%, T-2186): two thirds of its crush
+     /// for all three (T-2919).
+     pub fn rated(&self) -> f64 {
++        if self.is_bus() && self.bus_seats > 0 { return self.bus_seats as f64; }
+         self.full_crush() * super::boarding::RATED_PER_CAR / super::boarding::CRUSH_PER_CAR
+     }
+     /// The station node of stop `k` of run `run`, where its riders wait: a rail line's or a ferry line's
+@@ -1899,6 +1902,7 @@
+         let Some(ls) = self.lines.get_mut(l) else { return };
+         ls.articulated_riders = if prefs.articulated { prefs.articulated_riders.max(1) } else { 0 };
+         ls.seats_only = prefs.seats_only;
++        ls.bus_seats = prefs.bus_seats;
+         ls.platform_prefs = prefs.platforms.clone();
+         // start from the line's own kinds every time, so a choice taken back (or a
+         // payload with none) does not leave the old one standing
+--- a/trainworld/sim/src/track/wasm/bus_tests.rs
++++ b/trainworld/sim/src/track/wasm/bus_tests.rs
+@@ -1112,3 +1112,21 @@
+     assert_eq!(a.set_bus_stop(b, at[1], at[2], false), 0);
+     assert!(!a.save().windows(4).any(|w| w == b"LBE1"));
+ }
++
++/// MOD (seated buses): the packing's bus-seat flag reaches the line, and a bus line with seats takes no more riders
++/// than them (large 50, small 10) at crush and at the rated load; the seats-only flag (32) is read too.
++#[test]
++fn a_seated_bus_takes_no_standing_riders() {
++    let mut head = vec![1.0, 64.0, 0.0, 0.0, 50.0, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0, -1.0];
++    let p = unpack_line_prefs(&head).expect("flag 64 reads");
++    assert_eq!((p.bus_seats, p.articulated_riders, p.seats_only), (50, 0, false));
++    head[1] = 32.0;
++    assert!(unpack_line_prefs(&head).expect("flag 32 reads").seats_only);
++    let mut ls = crate::track::service::LineSvc { bus: Some(bus::Plan::default()), ..Default::default() };
++    ls.bus_seats = 10;
++    assert_eq!((ls.crush(), ls.rated()), (10.0, 10.0));
++    ls.bus_seats = 50;
++    assert_eq!((ls.crush(), ls.rated()), (50.0, 50.0));
++    ls.bus_seats = 0;
++    assert_eq!(ls.crush(), crate::track::params::BUS_CRUSH);
++}
+--- a/trainworld/sim/src/track/wasm.rs
++++ b/trainworld/sim/src/track/wasm.rs
+@@ -46,7 +46,7 @@
+     if head[0] != 1.0 {
+         return None;
+     }
+-    let flags = whole(head[1], 0, 31)? as u32;
++    let flags = whole(head[1], 0, 127)? as u32;
+     let count = |x: f64| whole(x, 0, CAP as i64).map(|n| n as usize);
+     let deps_count = |x: f64| -> Option<Option<usize>> {
+         if x == -1.0 { Some(None) } else { count(x).map(Some) }
+@@ -106,8 +106,9 @@
+         departures_s,
+         departures_weekend_s,
+         articulated: flags & 16 != 0,
+-        articulated_riders: whole(head[4], 0, CAP as i64)? as u32,
++        articulated_riders: if flags & 64 != 0 { 0 } else { whole(head[4], 0, CAP as i64)? as u32 },
+         seats_only: flags & 32 != 0,
++        bus_seats: if flags & 64 != 0 { whole(head[4], 0, CAP as i64)? as u32 } else { 0 },
+         only,
+     })
+ }
+@@ -652,7 +653,7 @@
+     /// back stop node numbers, the platforms as (station, run, platform) triples, the
+     /// waypoint node numbers, the only choices as (station, run, kind) triples, and
+     /// the two departure lists (seconds from local midnight)]. Flags: 1 exact_on,
+-    /// 2 no_auto_crossover, 4 even, 8 exact_day, 16 articulated, 32 seats_only. Runtime only, never
++    /// 2 no_auto_crossover, 4 even, 8 exact_day, 16 articulated, 32 seats_only, 64 bus_seats (then `articulated_riders` is the seat count). Runtime only, never
+     /// saved (the save header keeps them and the app re-sends them after a load).
+     /// True when they changed; a packing that does not read as version 1 in full
+     /// changes nothing.
