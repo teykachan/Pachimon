@@ -1,0 +1,235 @@
+diff --git a/trainworld/app/src/game/ui.ts b/trainworld/app/src/game/ui.ts
+--- a/trainworld/app/src/game/ui.ts
++++ b/trainworld/app/src/game/ui.ts
+@@ -115,6 +115,8 @@
+   projection: "flat" | "globe";
+   /** T-3249: satellite imagery under the game instead of the drawn basemap (map/basemap.ts `setSatellite`) */
+   satellite: boolean;
++  /** the imagery shown while `satellite` is on: the photos, or the GSI red relief map of Japan (map/basemap.ts `setSatellite`) */
++  satelliteKind: "photo" | "red";
+   /** T-1248: the drawn width of lines and track as a multiple of their own, 0.5-2 */
+   lineWidth: number;
+   /** T-1249: the basemap's contrast, 0-1: below 1 everything but water and the land is mixed that
+@@ -215,6 +217,7 @@
+   recalcWhilePaused: true,
+   projection: "flat",
+   satellite: false,
++  satelliteKind: "photo",
+   lineWidth: 1,
+   basemapContrast: 1,
+   hillshade: true,
+diff --git a/trainworld/app/src/main.ts b/trainworld/app/src/main.ts
+--- a/trainworld/app/src/main.ts
++++ b/trainworld/app/src/main.ts
+@@ -633,7 +633,7 @@
+   effect(() => setBasemapLabels(map, display.value.basemapLabels && !(choosing.value && START_LOGO), choosing.value));
+   const contrast = computed(() => display.value.basemapContrast);
+   effect(() => { shade.value; setBasemapShade(map, mapShade.value, contrast.value); });
+-  effect(() => setSatellite(map, display.value.satellite)); // T-3249
++  effect(() => setSatellite(map, display.value.satellite, display.value.satelliteKind === "red" ? "red" : "photo")); // T-3249
+   effect(() => setHillshade(map, display.value.hillshade)); // T-1270
+   effect(() => setBusRoadHint(map, tool.value === "bus", display.value.busOneWay)); // T-2883
+   effect(() => (townVersion.value, townChanged(map))); // T-3913
+diff --git a/trainworld/app/src/map/basemap.ts b/trainworld/app/src/map/basemap.ts
+--- a/trainworld/app/src/map/basemap.ts
++++ b/trainworld/app/src/map/basemap.ts
+@@ -177,7 +177,7 @@
+  * inside its box: Sentinel-2 cloudless everywhere (10 m, soft past zoom 14), GSI's photos over Japan and USGS's NAIP
+  * over the contiguous US on top of it. Each licence's credit is the source's attribution. The imagery's opacity is the
+  * Base map slider, over the drawn map at its 0% look (T-3278). */
+-const SAT_SOURCES: { id: string; tiles: string; maxzoom: number; bounds?: [number, number, number, number]; attribution: string }[] = [
++const SAT_SOURCES: { id: string; tiles: string; minzoom?: number; maxzoom: number; bounds?: [number, number, number, number]; attribution: string }[] = [
+   { id: "sat-eox", tiles: "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024_3857/default/g/{z}/{y}/{x}.jpg", maxzoom: 14,
+     attribution: 'Sentinel-2 cloudless by <a href="https://s2maps.eu" target="_blank">EOX IT Services GmbH</a> (Contains modified Copernicus Sentinel data 2024)' },
+   { id: "sat-gsi", tiles: "https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg", maxzoom: 18, bounds: [122.5, 20.3, 154.5, 46.3],
+@@ -185,6 +185,10 @@
+   { id: "sat-usgs", tiles: `${USGS_PROTOCOL}://{z}/{y}/{x}`, maxzoom: 16, bounds: [-125, 24.3, -66.9, 49.5],
+     attribution: '<a href="https://www.usgs.gov/programs/national-geospatial-program/national-map" target="_blank">USGS National Map</a>' },
+ ]; // i18n-ignore: attributions, as the data owners word them
++// the red relief map (赤色立体地図) of GSI, over Japan only (zoom 2-14, DEM10B), shown instead of the photos when Settings picks it
++SAT_SOURCES.push({ id: "sat-red", tiles: "https://cyberjapandata.gsi.go.jp/xyz/sekishoku/{z}/{x}/{y}.png", minzoom: 2, maxzoom: 14, bounds: [122.5, 20.3, 154.5, 46.3],
++  attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">GSI Japan (地理院タイル 赤色立体地図)</a>' }); // i18n-ignore: attribution
++const SAT_RED = "sat-red";
+ const SAT_RASTER = SAT_SOURCES.map((s) => s.id);
+ const SAT_LABEL = "#f2f2f2";
+ /** the layers drawn over the imagery (main roads, boundaries, names), and the paint the satellite view overrides on
+@@ -194,6 +198,9 @@
+ /** the kept layers are in their imagery paint (the Base map slider at SAT_INK_FLIP or more) */
+ let satInked = false;
+ let satelliteWanted = false;
++/** which imagery is shown while it is on: the photo sources, or the red relief map */
++let satKind: "photo" | "red" = "photo";
++let satKindWanted: "photo" | "red" = "photo";
+ 
+ /** Positron's place layers that name a settlement, each with a black dot icon. */
+ const CITY_LABELS = new Set(["label_city", "label_city_capital", "label_town", "label_village"]);
+@@ -419,7 +426,7 @@
+     missed = false;
+     satOn = false;
+     satInked = false;
+-    setSatellite(map, satelliteWanted);
++    setSatellite(map, satelliteWanted, satKindWanted);
+     setBasemapShade(map, ...shadeAs);
+     setBasemapLabels(map, ...labelsAs);
+     setHillshade(map, hillshadeOn);
+@@ -519,7 +526,7 @@
+   const at = style.layers.findIndex((l) => l.type === "background") + 1;
+   const rasters: maplibregl.LayerSpecification[] = [];
+   for (const s of SAT_SOURCES) {
+-    style.sources[s.id] = { type: "raster", tiles: [s.tiles], tileSize: 256, maxzoom: s.maxzoom, attribution: s.attribution, ...(s.bounds ? { bounds: s.bounds } : {}) };
++    style.sources[s.id] = { type: "raster", tiles: [s.tiles], tileSize: 256, ...(s.minzoom ? { minzoom: s.minzoom } : {}), maxzoom: s.maxzoom, attribution: s.attribution, ...(s.bounds ? { bounds: s.bounds } : {}) };
+     rasters.push({ id: s.id, type: "raster", source: s.id, layout: { visibility: "none" }, paint: {} });
+   }
+   style.layers.splice(at, 0, ...rasters);
+@@ -583,13 +590,17 @@
+ }
+ 
+ /** T-3249: the satellite imagery on or off. */
+-export function setSatellite(map: maplibregl.Map, on: boolean) {
++export function setSatellite(map: maplibregl.Map, on: boolean, kind: "photo" | "red" = "photo") {
+   satelliteWanted = on;
++  satKindWanted = kind;
+   if (!styleUp(map)) return void (missed = true);
+-  if (on === satOn) return;
++  if (on === satOn && kind === satKind) return;
++  const switched = on !== satOn;
+   satOn = on;
+-  for (const id of SAT_RASTER) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
+-  orderSatellite(map, on);
++  satKind = kind;
++  // the photos or the red relief map, never both
++  for (const id of SAT_RASTER) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", on && (id === SAT_RED) === (kind === "red") ? "visible" : "none");
++  if (switched) orderSatellite(map, on);
+   setBasemapShade(map, ...shadeAs);
+ }
+ 
+diff --git a/trainworld/app/src/ui/SettingsTab.tsx b/trainworld/app/src/ui/SettingsTab.tsx
+--- a/trainworld/app/src/ui/SettingsTab.tsx
++++ b/trainworld/app/src/ui/SettingsTab.tsx
+@@ -42,8 +42,8 @@
+ const SCHEME_OPTIONS: [BubbleScheme, MessageKey][] = [["mode", "settingsTab.scheme3"], ["ramp", "settingsTab.scheme2"], ["purpose", "settingsTab.schemePurpose"], ["colorblind", "settingsTab.schemeColorblind"]];
+ const DAY_OPTIONS: [DayShown, MessageKey][] = [["average", "settingsTab.average"], ["weekday", "settingsTab.weekday"], ["saturday", "settingsTab.sat"], ["sunday", "settingsTab.sun"]];
+ type Projection = "flat" | "globe";
+-type Ground = "map" | "satellite";
+-const GROUND_OPTIONS: [Ground, MessageKey][] = [["map", "settingsTab.mapDrawn"], ["satellite", "settingsTab.satellite"]];
++type Ground = "map" | "satellite" | "red";
++const GROUND_OPTIONS: [Ground, MessageKey][] = [["map", "settingsTab.mapDrawn"], ["satellite", "settingsTab.satellite"], ["red", "settingsTab.redRelief"]];
+ const NEW_NAME_OPTIONS: [typeof display.value.newStationNames, MessageKey][] = [["auto", "settingsTab.newNamesAuto"], ["english", "settingsTab.newNamesEnglish"], ["local", "settingsTab.newNamesLocal"]];
+ const HEIGHT_OPTIONS: [typeof display.value.trackHeightRange, MessageKey][] = [["3", "settingsTab.height3"], ["5", "settingsTab.height5"], ["none", "settingsTab.heightNone"]];
+ const LINE_ORDER_OPTIONS: [typeof display.value.lineOrder, MessageKey][] = [["default", "settingsTab.lineOrderDefault"], ["symbol", "settingsTab.lineOrderSymbol"], ["kind", "settingsTab.lineOrderKind"], ["name", "settingsTab.lineOrderName"], ["riders", "settingsTab.lineOrderRiders"]];
+@@ -209,8 +209,9 @@
+       <div class="h">{t("settingsTab.map")}</div>
+       <div class="stack">
+         <Segmented<Projection> options={worded(PROJECTION_OPTIONS)} value={d.projection === "globe" ? "globe" : "flat"} onChange={(v) => setDisplay("projection", v)} />
+-        <Segmented<Ground> options={worded(GROUND_OPTIONS)} value={d.satellite ? "satellite" : "map"} onChange={(v) => setDisplay("satellite", v === "satellite")}
+-          tips={(v) => (v === "satellite" ? t("settingsTab.satelliteTip") : undefined)} />
++        <Segmented<Ground> options={worded(GROUND_OPTIONS)} value={!d.satellite ? "map" : d.satelliteKind === "red" ? "red" : "satellite"}
++          onChange={(v) => { setDisplay("satelliteKind", v === "red" ? "red" : "photo"); setDisplay("satellite", v !== "map"); }}
++          tips={(v) => (v === "satellite" ? t("settingsTab.satelliteTip") : v === "red" ? t("settingsTab.redReliefTip") : undefined)} />
+       </div>
+       <Slider label={t("settingsTab.lineWidth")} min={0.5} max={2} step={0.05} value={d.lineWidth} percent set={(v) => setDisplay("lineWidth", v)} />
+       <Slider label={t("settingsTab.basemap")} min={0} max={1} step={0.05} value={d.basemapContrast} percent
+diff --git a/trainworld/app/src/ui/inspector/StationInspector.tsx b/trainworld/app/src/ui/inspector/StationInspector.tsx
+--- a/trainworld/app/src/ui/inspector/StationInspector.tsx
++++ b/trainworld/app/src/ui/inspector/StationInspector.tsx
+@@ -42,6 +42,7 @@
+ import { StationUpgrades, TerminalButton } from "./StationUpgrades";
+ import { PlatformTracks } from "../ToolBar";
+ import { StationSides } from "./StationSides";
++import { StationTimetable } from "../StationTimetable";
+ import { FareZoneRow } from "../FareZoneParts";
+ import { sortLines } from "../lineOrder";
+ import { fareAreas } from "../../game/fareZonePaint";
+@@ -200,6 +201,8 @@
+ export function StationInspector({ id }: { id: string }) {
+   const w = world.value;
+   const [cycling, setCycling] = useState(false);
++  // the station's timetable, shown on request (the Stations tab shows it for the selected station too)
++  const [showTimetable, setShowTimetable] = useState(false);
+   useToday(); // T-446: boardings in the past 24 hours, kept fresh while the panel is open
+   const s0 = w && stationsById(w).get(id);
+   if (!w || !s0) return null;
+@@ -284,6 +287,17 @@
+       ) : (
+         <StationDetails s={s} lines={lines} props={props} />
+       )}
++      {!s.port && (
++        <>
++          <div class="h">{tr("stationInspector.timetable")}</div>
++          <Actions>
++            <button class="btn text" aria-expanded={showTimetable} onClick={() => setShowTimetable(!showTimetable)}>
++              {tr(showTimetable ? "stationInspector.hideTimetable" : "stationInspector.showTimetable")}
++            </button>
++          </Actions>
++          {showTimetable && <StationTimetable ids={asComplex ? members : [id]} />}
++        </>
++      )}
+       <ClosestStations lng={s.lng} lat={s.lat} exclude={new Set(members)} own={s.name} />
+       <StationLinks id={id} members={asComplex ? members : [id]} />
+       {!s.port && !s.brt && <StationBuilding id={id} members={members} />}
+diff --git a/trainworld/app/src/i18n/messages/en.json b/trainworld/app/src/i18n/messages/en.json
+--- a/trainworld/app/src/i18n/messages/en.json
++++ b/trainworld/app/src/i18n/messages/en.json
+@@ -2095,6 +2095,8 @@
+   "settingsTab.mapDrawn": "Map",
+   "settingsTab.satellite": "Satellite",
+   "settingsTab.satelliteTip": "Low resolution outside Japan and the US",
++  "settingsTab.redRelief": "Red relief",
++  "settingsTab.redReliefTip": "GSI red relief map, Japan only",
+   "settingsTab.green": "Green",
+   "settingsTab.language": "Language",
+   "settingsTab.languageAi": "Non-English text is translated by AI",
+@@ -2285,6 +2287,9 @@
+   "stationInspector.waiting": "Waiting",
+   "stationInspector.waitingNow": "Waiting now",
+   "stationInspector.wholeComplex": "Show the whole complex",
++  "stationInspector.timetable": "Timetable",
++  "stationInspector.showTimetable": "Show the timetable",
++  "stationInspector.hideTimetable": "Hide the timetable",
+   "stationsTab.nameFilter": "Filter by name",
+   "stationsTab.apart": "Show stations separately",
+   "stationsTab.footer": "{scoped, select, true {{shown} of {total} stations, {what}} other {{count, plural, one {# station} other {# stations}}, {what}}}",
+diff --git a/trainworld/app/src/i18n/messages/ja.json b/trainworld/app/src/i18n/messages/ja.json
+--- a/trainworld/app/src/i18n/messages/ja.json
++++ b/trainworld/app/src/i18n/messages/ja.json
+@@ -2274,6 +2274,8 @@
+   "settingsTab.sat": "土曜",
+   "settingsTab.satellite": "衛星",
+   "settingsTab.satelliteTip": "日本とアメリカ以外は低解像度",
++  "settingsTab.redRelief": "赤色立体図",
++  "settingsTab.redReliefTip": "国土地理院の赤色立体地図（日本のみ）",
+   "settingsTab.scheme2": "2色",
+   "settingsTab.scheme3": "3色",
+   "settingsTab.schemeColorblind": "色覚対応",
+@@ -2413,6 +2415,9 @@
+   "stationInspector.waiting": "待ち",
+   "stationInspector.waitingNow": "いま待っている乗客",
+   "stationInspector.wholeComplex": "乗換駅全体を表示",
++  "stationInspector.timetable": "時刻表",
++  "stationInspector.showTimetable": "時刻表を表示",
++  "stationInspector.hideTimetable": "時刻表を隠す",
+   "stationUpgrades.actAdd": "クリックで計画に追加",
+   "stationUpgrades.actBuild": "クリックで建設",
+   "stationUpgrades.actBuilt": "建設済み、クリックで撤去（建設費は戻りません）",
+diff --git a/trainworld/app/src/i18n/context.json b/trainworld/app/src/i18n/context.json
+--- a/trainworld/app/src/i18n/context.json
++++ b/trainworld/app/src/i18n/context.json
+@@ -2096,6 +2096,8 @@
+   "settingsTab.mapDrawn": "Settings, Map: the drawn base map, a segmented button beside Satellite. One short word.",
+   "settingsTab.satellite": "Settings, Map: satellite imagery under the game instead of the drawn base map, a segmented button beside Map. One short word.",
+   "settingsTab.satelliteTip": "Hover on the Satellite button: the imagery is blurry in most of the world, sharp only in Japan and the US.",
++  "settingsTab.redRelief": "Settings, Map: the Geospatial Information Authority of Japan red relief map (a terrain-relief picture) under the game instead of the drawn base map, a segmented button beside Satellite. Short.",
++  "settingsTab.redReliefTip": "Hover on the Red relief button: it covers Japan only.",
+   "settingsTab.green": "Settings, Theme: the green colour theme.",
+   "settingsTab.language": "Settings: the language picker's name, first line of the hover on its globe icon and the select's accessible name.",
+   "settingsTab.languageAi": "Settings: second line of the hover on the language picker's globe icon, so players know the translations are machine-made.",
+@@ -2288,6 +2290,9 @@
+   "stationInspector.waiting": "Column heading in a complex view's line list: riders waiting now.",
+   "stationInspector.waitingNow": "Heading of the list of riders waiting on the platforms in a station view.",
+   "stationInspector.wholeComplex": "Hover on the Complex of n stations button.",
++  "stationInspector.timetable": "Heading of the timetable section of a station panel.",
++  "stationInspector.showTimetable": "Button on a station panel that opens the station's timetable below it.",
++  "stationInspector.hideTimetable": "Button on a station panel that closes the timetable again.",
+   "stationsTab.nameFilter": "v0.5 UI text (stationsTab.nameFilter).",
+   "stationsTab.apart": "Toggle above the Stations tab list. On: each station of a complex gets its own row; off: one row per complex. Label starts with a verb.",
+   "stationsTab.footer": "Line under the Stations tab list. scoped: true when the list is limited to the viewed place; shown and count: stations listed, e.g. 12 (the same number); total: stations in the game, e.g. 340; what: stationsTab.ridersWhat.",
