@@ -1,0 +1,167 @@
+--- a/trainworld/app/src/i18n/messages/en.json
++++ b/trainworld/app/src/i18n/messages/en.json
+@@ -1415,7 +1415,7 @@
+   "lineMoney.fare": "Fare multiple",
+   "lineMoney.fareBack": "Back to {value}",
+   "lineMoney.fareLabel": "fare multiple",
+-  "lineMoney.fareTip": "Multiplies the fare for rides on this line, base included. A trip over several lines pays the highest base among them",
++  "lineMoney.fareTip": "Multiplies the fare for rides on this line, base included. A trip over several lines pays the mean of their multiples, weighted by the distance ridden on each",
+   "lineMoney.fareCap": "Base fare can be at most {max}",
+   "lineMoney.fareKind": "{kind, select, hsr {High speed} ferry {Ferry} bus {Bus} other {BRT}} {value}",
+   "lineMoney.farePaid": "Riders on this line pay {value}",
+--- a/trainworld/app/src/i18n/messages/ja.json
++++ b/trainworld/app/src/i18n/messages/ja.json
+@@ -1487,7 +1487,7 @@
+   "lineMoney.fareLabel": "運賃倍率",
+   "lineMoney.fareMode": "運賃",
+   "lineMoney.farePaid": "この路線の乗客は{value}を払います",
+-  "lineMoney.fareTip": "この路線の乗車の運賃に掛ける倍率で、基本運賃にも掛かります。複数の路線を使う移動では、その中で一番高い基本運賃を払います",
++  "lineMoney.fareTip": "この路線の乗車の運賃に掛ける倍率で、基本運賃にも掛かります。複数の路線を使う移動では、基本運賃の倍率は、各路線の倍率を乗った距離で重み付けした平均になります",
+   "lineMoney.fareZones": "ゾーン制",
+   "lineMoney.fares": "運賃収入 {amount}",
+   "lineMoney.net": "差引 {amount}",
+--- a/trainworld/sim/src/demand/kernel/search.rs
++++ b/trainworld/sim/src/demand/kernel/search.rs
+@@ -69,7 +69,7 @@
+     pub rn_fare_mul: Vec<f32>,
+     pub rn_kmw: Vec<f32>,
+     /// T-3578: each route node's line's own fare multiplier, which the base takes too: a trip pays
+-    /// the base times the largest of the lines it rides (`trip_base_mul`). Empty while every
++    /// the base times the km-weighted mean of the lines it rides (`trip_base_mul`). Empty while every
+     /// line's is 1; with it, `rn_km` is filled whatever the curve.
+     pub rn_base_mul: Vec<f32>,
+     /// The base fare `rn_base_mul` scales, perceived minutes (`Params::fare_min`).
+@@ -955,8 +955,8 @@
+ }
+ 
+ /// T-3578: each node's base multiplier towards `dst` under strategy `st`, into `mb` (node ids, change
+-/// nodes from `g.n`): the largest own multiplier (`Graph::rn_base_mul`) of the lines ridden from it
+-/// on, a station or change node averaging the departures it accepts by frequency as `trip_km` does;
++/// nodes from `g.n`): the own multipliers (`Graph::rn_base_mul`) of the lines ridden from it
++/// on, weighted by their fare km (MOD; once the largest), a station or change node averaging the departures it accepts by frequency as `trip_km` does;
+ /// 0 at `dst`, where nothing is ridden. Exact on a single route; where riders split after a line, the
+ /// mean of the branches' largest is taken before that line's own, a little under the mean of each
+ /// rider's largest. Needs `g.rn_base_mul`.
+@@ -969,37 +969,16 @@
+ }
+ 
+ pub(super) fn trip_base_mul_in<I: Id>(g: &Graph, st: Strategy, dst: usize, next: &[I], order: &[I], mb: &mut Vec<f32>, dep: &mut Vec<(u32, f32)>) {
+-    let (s, n) = (g.n_st, g.n);
+-    let end = n + st.change.len();
++    // MOD: the mean of the rides' own multipliers weighted by their fare km (it was the largest): the strategy's expected
++    // km times multiplier over its expected km, each counted as `trip_km` does.
++    let hop: Vec<f32> = g.rn_km.iter().enumerate().map(|(r, &k)| k * g.rn_base_mul.get(r).copied().unwrap_or(1.0)).collect();
++    let (mut km, mut kw) = (Vec::new(), Vec::new());
++    trip_km_in(g, st, dst, next, order, &g.rn_km, &mut km, dep);
++    trip_km_in(g, st, dst, next, order, &hop, &mut kw, dep);
+     mb.clear();
+-    mb.resize(end, 0.0);
+-    let on_train = |v: usize| (s..n).contains(&next[v].ix());
+-    let own = |r: usize| g.rn_base_mul.get(r).copied().unwrap_or(1.0);
+-    for &id in order {
+-        let id = id.ix();
+-        if id == dst {
+-            continue;
+-        }
+-        if id < s || id >= n {
+-            departures(g, st.board, st.change, st.share, id, dep);
+-            let (mut f, mut w) = (0f32, 0f32);
+-            for &(e, a) in dep.iter() {
+-                let r = g.adj_to[e as usize] as usize - s;
+-                // a boarding rides a stop first (T-1055)
+-                let k = if on_train(s + r) { mb[s + r] } else { own(r).max(mb[g.rn_next[r] as usize]) };
+-                f += a;
+-                w += a * k;
+-            }
+-            if f > 0.0 {
+-                mb[id] = w / f;
+-            }
+-        } else {
+-            let nx = next[id].ix();
+-            if nx >= end {
+-                continue;
+-            }
+-            mb[id] = own(id - s).max(mb[nx]);
+-        }
++    mb.extend(km.iter().zip(&kw).map(|(&k, &w)| if k > 1e-6 { w / k } else { 1.0 }));
++    if dst < mb.len() {
++        mb[dst] = 0.0;
+     }
+ }
+ 
+--- a/trainworld/sim/src/demand/kernel/tests.rs
++++ b/trainworld/sim/src/demand/kernel/tests.rs
+@@ -595,13 +595,13 @@
+     }
+ }
+ 
+-/// T-3578: a line's own multiplier scales the base, a trip paying it times the largest of the lines
+-/// it rides: the feeder 0-1 at 1.5 and the line 1-2-3 at 2, so 0 -> 3 pays 2 bases, 0 -> 1 one and a
+-/// half and 1 -> 3 two. The route costs carry the base's part past one base (below it at 0), on a
++/// T-3578 (MOD: km-weighted): a line's own multiplier scales the base, a trip paying it times the mean of the lines
++/// it rides weighted by their km: the feeder 0-1 (5 km) at 1.5 and the line 1-2-3 (40 km) at 2, so 0 -> 3 pays
++/// 87.5/45 bases, 0 -> 1 one and a half and 1 -> 3 two. The route costs carry the base's part past one base (below it at 0), on a
+ /// straight curve or a bent one; the assignment puts it on the km ridden, a line at 0 included, and
+ /// it adds up to the trips times it. Parallel lines from one station average by their trains.
+ #[test]
+-fn a_lines_own_multiplier_scales_the_base_by_the_largest_on_the_trip() {
++fn a_lines_own_multiplier_scales_the_base_by_the_km_weighted_mean_on_the_trip() {
+     let p = common_test_params();
+     let net = common_test_net(&[&[0, 1], &[1, 2, 3]], &[12.0, 12.0], &[2.0, 6.0]);
+     let (base, rate) = (4.5f32, 0.3f32);
+@@ -631,17 +631,18 @@
+         assert!(plain.r.iter().zip(&ones.r).all(|(a, b)| a.to_bits() == b.to_bits()), "all 1 is no change");
+         let g = graph(Some([1.5, 2.0]), bent);
+         let sk = skims(&g, &p);
+-        for (i, j, m) in [(0, 3, 2.0), (0, 1, 1.5), (1, 3, 2.0), (3, 0, 2.0), (1, 0, 1.5)] {
++        let m03 = (5.0 * 1.5 + 40.0 * 2.0) / 45.0;
++        for (i, j, m) in [(0, 3, m03), (0, 1, 1.5), (1, 3, 2.0), (3, 0, m03), (1, 0, 1.5)] {
+             let d = at(&sk.r, i, j) - at(&plain.r, i, j);
+             assert!((d - base * (m - 1.0)).abs() < 1e-4, "bent {bent}: {i} -> {j} adds {d}, want {}", base * (m - 1.0));
+         }
+-        // the largest, not the sum: the feeder at 3 and the line at 0.5 pays 3 bases
++        // the mean by km, not the largest or the sum: the feeder at 3 and the line at 0.5 pays (15 + 20) / 45 bases
+         let sk3 = skims(&graph(Some([3.0, 0.5]), bent), &p);
+-        assert!((at(&sk3.r, 0, 3) - at(&plain.r, 0, 3) - base * 2.0).abs() < 1e-4);
++        assert!((at(&sk3.r, 0, 3) - at(&plain.r, 0, 3) - base * (35.0 / 45.0 - 1.0)).abs() < 1e-4);
+         // a free feeder alone costs less than nothing past its wait and ride
+         let free = skims(&graph(Some([0.0, 1.0]), bent), &p);
+         assert!((at(&free.r, 0, 1) - at(&plain.r, 0, 1) + base).abs() < 1e-4);
+-        assert!((at(&free.r, 0, 3) - at(&plain.r, 0, 3)).abs() < 1e-4, "the line at 1 sets the trip's");
++        assert!((at(&free.r, 0, 3) - at(&plain.r, 0, 3) - base * (40.0 / 45.0 - 1.0)).abs() < 1e-4, "the free feeder takes its km off the mean");
+ 
+         let mut od = vec![0.0f32; 16];
+         od[3] = 10.0; // 0 -> 3
+@@ -651,15 +652,15 @@
+         assert!(l0.rn_base_x.iter().all(|&v| v == 0.0) && l.rn_fare_x == l0.rn_fare_x, "bent {bent}: the curve's extra is its own");
+         let x = l.rn_base_x.clone();
+         let total: f32 = x.iter().sum();
+-        let want = 10.0 * base * 1.0 + 4.0 * base * 0.5;
++        let want = 10.0 * base * (m03 - 1.0) + 4.0 * base * 0.5;
+         assert!((total - want).abs() < 1e-3, "bent {bent}: {total} against {want}: {x:?}");
+         // 0 -> 3's by km: 5 of 45 on the feeder; 0 -> 1's all on it
+-        for (r, want) in [(0, 10.0 * base * 5.0 / 45.0 + 4.0 * base * 0.5), (4, 10.0 * base * 20.0 / 45.0), (5, 10.0 * base * 20.0 / 45.0)] {
++        for (r, want) in [(0, 10.0 * base * (m03 - 1.0) * 5.0 / 45.0 + 4.0 * base * 0.5), (4, 10.0 * base * (m03 - 1.0) * 20.0 / 45.0), (5, 10.0 * base * (m03 - 1.0) * 20.0 / 45.0)] {
+             assert!((x[r] - want).abs() < 1e-3, "bent {bent}: route node {r}: {x:?}");
+         }
+         let lf = assign(&graph(Some([0.0, 1.0]), bent), &free, &od);
+         let xf: f32 = lf.rn_base_x.iter().sum();
+-        assert!((xf + 4.0 * base).abs() < 1e-3, "bent {bent}: only 0 -> 1 rides the free line alone: {xf}");
++        assert!((xf - (10.0 * base * (40.0 / 45.0 - 1.0) - 4.0 * base)).abs() < 1e-3, "bent {bent}: {xf}");
+     }
+     // two lines on one track and stops from 0 to 2, 6 and 12 trains an hour: one evenly spaced
+     // service, riders split a third and two thirds by trains an hour (T-4050), and so does the base's
+--- a/trainworld/sim/src/demand/trip.rs
++++ b/trainworld/sim/src/demand/trip.rs
+@@ -485,7 +485,10 @@
+     // T-3578: each route's base multiplier on every leg (a leg's fare never carries a share of the base)
+     if !g.rn_base_mul.is_empty() {
+         for (_, legs) in &mut out {
+-            let m = legs.iter().filter(|l| l.kind == 1).map(|l| g.rn_base_mul.get(l.rn_from as usize).copied().unwrap_or(1.0)).fold(0.0f32, f32::max);
++            // MOD: the rides' multipliers weighted by their km (the largest when no ride has a km)
++            let own = |l: &&Leg| g.rn_base_mul.get(l.rn_from as usize).copied().unwrap_or(1.0);
++            let (km, wk) = legs.iter().filter(|l| l.kind == 1).fold((0.0f32, 0.0f32), |(k, w), l| (k + l.km, w + l.km * own(&l)));
++            let m = if km > 1e-6 { wk / km } else { legs.iter().filter(|l| l.kind == 1).map(|l| own(&l)).fold(0.0f32, f32::max) };
+             for l in legs.iter_mut() {
+                 l.base_mul = m;
+             }
