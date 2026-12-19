@@ -1,0 +1,189 @@
+diff --git a/MOD-custom-timetable.md b/MOD-custom-timetable.md
+index c94e782..5b7f4db 100644
+--- a/MOD-custom-timetable.md
++++ b/MOD-custom-timetable.md
+@@ -127,6 +127,17 @@
+ - 修正：セーブに路線の番号の並び（`lineIds`）を書き、読み込み時に各設定を新しい番号に付け替えます。対象はマークの形、非表示の路線、路線の設定、路線ごとの運賃倍率、駅の音、路線ごとの収支の履歴です。
+ - この版で一度保存すれば、以後はずれません。すでにずれてしまった設定は元には戻らないので、必要なら設定し直してください。
+ 
++## 単線での行き違い待ちを駅で
++
++v0.5 の単線の閉塞予約（列車ごとに対向列車を待つ）で、待ちの位置が閉塞の入口の手前（駅を出た先や駅の手前の線路上）になっていたため、駅を出た列車が線路上で長く止まり、対向列車が見えないのに停車しているように見えていました。待ちは次のように変わります。
++
++- 閉塞の入口が駅のホーム（その駅を出てすぐ単線）なら、その駅の停車時間を延ばして待ちます。
++- 駅を出た先に複線（行き違い設備）があり、その先 1.5 km 以内で単線に入るなら、その駅で待ちます。
++- それ以外（駅から遠い複線区間の先など）は従来どおり閉塞の入口で待ちます。
++- 予約の際、駅で始まる閉塞へ入る時刻を、到着時ではなく停車を終えて出発する時刻として計算するので、待ちが停車時間の分だけ長くなっていたのも直ります。
++
++対向列車が閉塞を出てから 120 秒の余裕（`SINGLE_TRACK_MARGIN_S`）は変わりません。
++
+ ## ビルド
+ 
+ 元の README の手順どおりです（Node 22 以上、Rust と `wasm32-unknown-unknown` ターゲット、wasm-pack 0.15）。
+@@ -162,6 +173,7 @@ npm run dev
+   - `ferry/planeSky.ts`（新規）, `map/ferryDraw.ts`, `game/lineActions.ts`, `ui/BuildTab.tsx`, `ui/MoneyTab.tsx`, `game/boats.ts`, `game/fareCurve.ts`, `map/network.ts`, `workers/clock*.ts`, `workers/demand*.ts`：飛行機
+   - `game/touristDemand.ts`（新規）, `ui/inspector/TouristRow.tsx`（新規）, `workers/demandClient.ts`, `workers/clockDemand.ts`, `workers/stateRows.ts`, `workers/clockEdits.ts`, `workers/protocol.ts`：観光路線と観光客の乗客
+   - `workers/lineKeys.ts`（新規）, `workers/clock.worker.ts`, `workers/clockEdits.ts`, `workers/saveFile.ts`, `game/sharedSave.ts`：路線ごとの設定の付け替え
++  - `sim/src/track/timing.rs`, `sim/src/track/params.rs`：単線での行き違い待ちを駅で
+   - `i18n/messages/*.json`, `i18n/messages/ja.json`, `i18n/context.json`, `i18n/sources/ja.json`
+ 
+ ## ライセンス
+diff --git a/trainworld/sim/src/track/params.rs b/trainworld/sim/src/track/params.rs
+index 18ca3ac..7884c4c 100644
+--- a/trainworld/sim/src/track/params.rs
++++ b/trainworld/sim/src/track/params.rs
+@@ -662,6 +662,9 @@ pub const SECTION_BASE_S: f64 = 70.0;
+ /// Signalling braking rate behind the block length term `v / 0.6`.
+ pub const SIGNAL_BRAKE: f64 = 0.6;
+ pub const SINGLE_TRACK_MARGIN_S: f64 = 120.0;
++/// MOD: how far before a single-track block's entry the last stop may be for a train to
++/// wait out the block at its platform (`timing::wait_place`) rather than at the entry.
++pub const SINGLE_TRACK_WAIT_AT_STOP_M: f64 = 1500.0;
+ pub const PLATFORM_MARGIN_S: f64 = 60.0;
+ pub const PASSING_S: f64 = 40.0;
+ pub const TERMINUS_MARGIN_S: f64 = 60.0;
+diff --git a/trainworld/sim/src/track/timing.rs b/trainworld/sim/src/track/timing.rs
+index 5faf9c2..dcd94d2 100644
+--- a/trainworld/sim/src/track/timing.rs
++++ b/trainworld/sim/src/track/timing.rs
+@@ -1730,7 +1730,12 @@ fn single_track_waits(net: &Network, svc: &Service, lats: &[Option<Lattice>], bu
+                 }
+             }
+         }
+-        reach(&r.prof[lev], entry_s) - mean_before + shift
++        // MOD: a block starting at a stop's platform is entered as the train leaves
++        // it, its dwell stood (where `wait_place` has it wait), not as it arrives
++        let at_stop = (0..r.stop_s.len()).rev()
++            .find(|&j| r.stop_s[j] <= entry_s + 1.0 && r.stop_s[j] >= u.at - 1.0 && !r.pass.get(j).copied().unwrap_or(false))
++            .map_or(f64::NEG_INFINITY, |j| leave(&r.prof[lev], r.stop_s[j] + r.jump.get(j).copied().unwrap_or(0.0)));
++        reach(&r.prof[lev], entry_s).max(at_stop) - mean_before + shift
+     };
+     // the slot an exact departure at local second `sec` runs, as `run_deps_as` has it
+     let slot_at = |sec: f64| -> usize {
+@@ -1904,7 +1909,7 @@ fn single_track_waits(net: &Network, svc: &Service, lats: &[Option<Lattice>], bu
+             } else {
+                 (r.stop_holds[lev].clone(), r.holds[lev].clone())
+             };
+-            for (u, &w) in us.iter().zip(holds) {
++            for (ui, (u, &w)) in us.iter().zip(holds).enumerate() {
+                 // the averaged hold at this entry comes off; the discrete one goes on
+                 let mean = cap.delay[u.res][lev];
+                 if mean > 0.0 {
+@@ -1913,7 +1918,8 @@ fn single_track_waits(net: &Network, svc: &Service, lats: &[Option<Lattice>], bu
+                     }
+                 }
+                 if w > 0 {
+-                    h.push(Hold { s: u.at, delay: w as f64 * STEP_S, span: 0.0 });
++                    let prev_at = if ui > 0 { us[ui - 1].at } else { f64::NEG_INFINITY };
++                    h.push(Hold { s: wait_place(net, r, u.at, u.at + ls.train_len / 2.0 + HOLD_MARGIN_M, prev_at), delay: w as f64 * STEP_S, span: 0.0 });
+                 }
+             }
+             h.sort_by(|x, y| x.s.total_cmp(&y.s).then(x.delay.total_cmp(&y.delay)));
+@@ -1930,6 +1936,33 @@ fn single_track_waits(net: &Network, svc: &Service, lats: &[Option<Lattice>], bu
+     out
+ }
+ 
++/// MOD: where a train waits out a single-track block entry, the block starting
++/// at `entry` and the train standing clear of it at `at` (its run's offsets; the
++/// previous opposing block's hold at `prev_at`). At a stop instead, standing its
++/// dwell longer, as trains really wait for a crossing: one between `at` and the
++/// block (the block starts at its platform); else the last stop before, where it
++/// is within `SINGLE_TRACK_WAIT_AT_STOP_M`, past the previous block, and the
++/// track it leaves the stop on is double (or one-way) -- a passing loop. Not out
++/// on the line short of the block, where the train stood with no opposing train
++/// in sight. Else at `at` itself.
++fn wait_place(net: &Network, r: &Run, at: f64, entry: f64, prev_at: f64) -> f64 {
++    let leave = |j: usize| r.stop_s[j] + r.jump.get(j).copied().unwrap_or(0.0);
++    let Some(j) = (0..r.stop_s.len()).rev().find(|&j| r.stop_s[j] <= entry + 1.0) else { return at };
++    if r.pass.get(j).copied().unwrap_or(false) {
++        return at;
++    }
++    if r.stop_s[j] >= at - 1.0 {
++        return r.stop_s[j];
++    }
++    if leave(j) > at || at - leave(j) > SINGLE_TRACK_WAIT_AT_STOP_M || leave(j) <= prev_at {
++        return at;
++    }
++    let Some(&seg) = r.stop_idx.get(j).and_then(|&k| r.segs.get(k as usize)) else { return at };
++    let e = (seg >> 1) as usize;
++    let directed = net.edge_tracks.get(e).is_some_and(|&t| t != 1) || net.edge_way(e as u32) != 0;
++    if directed { leave(j) } else { at }
++}
++
+ /// `cluster` for following keys (stand, where the loss starts, loss): alike ones merge to the
+ /// larger stand and loss and the earlier start, so each train still keeps its spacing.
+ fn cluster_follow(each: &[Vec<i64>]) -> (Vec<Vec<i64>>, Vec<usize>) {
+diff --git a/trainworld/sim/src/track/timing/tests.rs b/trainworld/sim/src/track/timing/tests.rs
+index 24af3dc..1a703e5 100644
+--- a/trainworld/sim/src/track/timing/tests.rs
++++ b/trainworld/sim/src/track/timing/tests.rs
+@@ -746,3 +746,69 @@ fn rescue_waits_dp_is_exact() {
+     // too large a table falls back (the caller then searches candidates)
+     assert!(rescue_waits_dp(&[1_000_000], 1_000_000, |_, _| false).is_none());
+ }
++
++/// MOD: a single-track line with passing loops just past its middle stations --
++/// a train waits out an opposing one at the station's platform, standing its
++/// dwell longer, never out on the line short of the next block with no
++/// opposing train in sight; and drawn opposing trains still never meet in a
++/// block (each block's time from leaving one station to reaching the next).
++#[test]
++fn single_track_waits_stand_at_the_passing_station() {
++    use super::super::tests::{edge, line, node, station, world};
++    let mut w = world();
++    let mut stops = vec![];
++    let mut x = 0.0;
++    let mut prev: Option<u32> = None;
++    for k in 0..6 {
++        let a = node(&mut w, x, 0.0, 0);
++        if let Some(p) = prev {
++            let e = edge(&mut w, p, a, &[], 0).unwrap();
++            let mut d = w.net.edge_data(e).unwrap();
++            d.tracks = 1;
++            w.apply(Op::Edge { id: e, data: Some(d) }).unwrap();
++        }
++        stops.push(a);
++        prev = Some(a);
++        if k > 0 && k < 5 {
++            x += 400.0;
++            let b = node(&mut w, x, 0.0, 0);
++            edge(&mut w, a, b, &[], 0).unwrap();
++            prev = Some(b);
++        }
++        x += 4000.0;
++    }
++    for &s in &stops {
++        station(&mut w, s, 200);
++    }
++    let l = line(&mut w, &stops, [3.0, 3.0, 1.0]);
++    let ls = &w.svc.lines[l as usize];
++    let mut holds = 0;
++    for r in &ls.runs {
++        for v in &r.vars[0] {
++            for h in &v.holds {
++                holds += 1;
++                let near = r.stop_s.iter().any(|&s| (h.s - s).abs() < 1.0) || h.s <= r.stop_s[0];
++                assert!(near, "a single-track hold out on the line at {} (stops {:?})", h.s, r.stop_s);
++            }
++        }
++    }
++    assert!(holds > 0, "some train waits for a block");
++    let t0 = 86400.0 + 8.0 * 3600.0;
++    let trips = w.svc.line_trips(&w.net, l as usize, t0, t0 + 4.0 * 3600.0);
++    let n = stops.len();
++    for a in &trips {
++        let pa = ls.prof_of(a.run as usize, a.level as usize, a.var);
++        for b in &trips {
++            if a.run >= b.run {
++                continue;
++            }
++            let pb = ls.prof_of(b.run as usize, b.level as usize, b.var);
++            // block k lies between stops k and k+1 of run 0, stops n-2-k and n-1-k of run 1
++            for k in 0..n - 1 {
++                let (a0, a1) = (a.draw + pa.dep[k], a.draw + pa.arr[k + 1]);
++                let (b0, b1) = (b.draw + pb.dep[n - 2 - k], b.draw + pb.arr[n - 1 - k]);
++                assert!(a1 <= b0 + 1.0 || b1 <= a0 + 1.0, "opposing trains in block {k} together: [{a0:.0},{a1:.0}] [{b0:.0},{b1:.0}]");
++            }
++        }
++    }
++}
