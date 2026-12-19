@@ -1,0 +1,180 @@
+diff --git a/MOD-custom-timetable.md b/MOD-custom-timetable.md
+index 268dc26..c94e782 100644
+--- a/MOD-custom-timetable.md
++++ b/MOD-custom-timetable.md
+@@ -119,6 +119,14 @@
+ - 乗客は通常の路線と同じように、列車の混雑、運賃収入、乗車人数の表示、目的別の内訳（「観光地」）に反映されます。
+ - セーブレベルは 46 になります（`LTR1` ブロック）。この版で保存したセーブは、以前の版では開けません。
+ 
++## 路線ごとの設定がセーブの読み込みでずれる問題の修正
++
++路線を削除したことのあるゲームでは、セーブを開き直すと路線のマークの形が勝手に変わることがありました。地図で非表示にした路線や、路線ごとの運賃倍率・表示の設定も、別の路線に移ったり消えたりすることがありました。
++
++- 原因：読み込み時に路線の番号が 0, 1, 2 … と振り直される（削除した路線の分が詰まる）のに、これらの設定は前の番号のまま保存されていたためです。
++- 修正：セーブに路線の番号の並び（`lineIds`）を書き、読み込み時に各設定を新しい番号に付け替えます。対象はマークの形、非表示の路線、路線の設定、路線ごとの運賃倍率、駅の音、路線ごとの収支の履歴です。
++- この版で一度保存すれば、以後はずれません。すでにずれてしまった設定は元には戻らないので、必要なら設定し直してください。
++
+ ## ビルド
+ 
+ 元の README の手順どおりです（Node 22 以上、Rust と `wasm32-unknown-unknown` ターゲット、wasm-pack 0.15）。
+@@ -153,6 +161,7 @@ npm run dev
+   - `ui/inspector/LiveTrains.tsx`（新規）, `ui/inspector/LineInspector.tsx`, `ui/inspector/BusInspector.tsx`：走行中の列車
+   - `ferry/planeSky.ts`（新規）, `map/ferryDraw.ts`, `game/lineActions.ts`, `ui/BuildTab.tsx`, `ui/MoneyTab.tsx`, `game/boats.ts`, `game/fareCurve.ts`, `map/network.ts`, `workers/clock*.ts`, `workers/demand*.ts`：飛行機
+   - `game/touristDemand.ts`（新規）, `ui/inspector/TouristRow.tsx`（新規）, `workers/demandClient.ts`, `workers/clockDemand.ts`, `workers/stateRows.ts`, `workers/clockEdits.ts`, `workers/protocol.ts`：観光路線と観光客の乗客
++  - `workers/lineKeys.ts`（新規）, `workers/clock.worker.ts`, `workers/clockEdits.ts`, `workers/saveFile.ts`, `game/sharedSave.ts`：路線ごとの設定の付け替え
+   - `i18n/messages/*.json`, `i18n/messages/ja.json`, `i18n/context.json`, `i18n/sources/ja.json`
+ 
+ ## ライセンス
+diff --git a/trainworld/app/src/game/sharedSave.ts b/trainworld/app/src/game/sharedSave.ts
+index 517413c..aab7153 100644
+--- a/trainworld/app/src/game/sharedSave.ts
++++ b/trainworld/app/src/game/sharedSave.ts
+@@ -64,7 +64,7 @@ const FIELDS: Record<keyof SaveHeader, (v: unknown) => boolean> = {
+   lineDays: opt(rec(arr(num))),
+   stars: opt(rec(num)), goals: opt(rec(rec(num))),
+   notes: opt(rec((n) => Array.isArray(n) && n.length === 2 && num(n[0]) && str(n[1]))),
+-  shapes: opt(rec(isLineShape)), hidden: opt(arr(str)), schematic: opt(arr(str)),
++  shapes: opt(rec(isLineShape)), lineIds: opt(arr(num)), hidden: opt(arr(str)), schematic: opt(arr(str)),
+   mode: opt((m) => m === "normal" || m === "sandbox"), start: opt(str), dayShift: opt((v) => typeof v === "number" && Number.isFinite(v)), opened: opt(arr(str)),
+   demandFine: opt(arr(str)), demandBuilt: opt(arr(arr(str))), newCars: opt(num), newWeekendShare: opt(num), newHeadway: opt((v) => plain(v) && Object.keys(v).every((k) => (NEW_HEADWAY_KINDS as readonly string[]).includes(k)) && Object.values(v).every((h) => Array.isArray(h) && (h.length === 3 || h.length === 5) && h.every(num))), level: opt(num),
+   guide: opt(plain), achievements: opt(rec((a) => plain(a) && num(a.at) && opt(str)(a.of) && opt(num)(a.v) && opt(arr(str))(a.in))),
+diff --git a/trainworld/app/src/workers/clock.worker.ts b/trainworld/app/src/workers/clock.worker.ts
+index 1319f1e..16b0fbe 100644
+--- a/trainworld/app/src/workers/clock.worker.ts
++++ b/trainworld/app/src/workers/clock.worker.ts
+@@ -32,7 +32,8 @@ import { isMemoryFailure, loadFailKey } from "../game/loadText";
+ import { autosave, bindSlots, CLOUD_RETRY_MS, cloudFlush, cloudKick, cloudUp, heldFrom, heldNew, hold, intoNewSlot, intoView, leave, letGoSlot, manageSlot, NO_MEMORY_TO_SAVE, noteUnsaved, pendingGame, publishSlots, saveConverted, saves } from "./slots";
+ import { rowsFirst } from "./clockWordLines";
+ import { bookCharge, buildSnapshot, busQuoteLL, complexOfNodes, editSteps, nameOnly, putPreviewAt, putXferSet, sameFloats, scheduleSnapshot, sendTrips, snapStations, stationsKey, stepBoarding, turnHour, xferSet } from "./clockDemand";
+-import { apply, buildingQuoteAnswer, designOf, doubleUpAnswer, DROP_REFUSED, freeEnds, INSERT_REFUSED, issues, newLineShape, ORDER_REFUSED, paidFor, pisArr, rebuildQuoteAnswer, routeArgs, savedHeaderExtras } from "./clockEdits";
++import { apply, buildingQuoteAnswer, designOf, doubleUpAnswer, DROP_REFUSED, freeEnds, INSERT_REFUSED, issues, newLineShape, ORDER_REFUSED, paidFor, pisArr, rebuildQuoteAnswer, routeArgs, savedHeaderExtras, savedLineIds } from "./clockEdits";
++import { rekeyLines } from "./lineKeys";
+ import { applySimLinePrefs, defaultSimLinePrefs, simPayloadFromSaved } from "./linePrefsSim";
+ import { goneLineFares, loadFares, newLineFare, pinFareRef, startFares, tidyLineFares, tidyStationFares } from "./clockFares";
+ import { canJoinStops, EARLY_WAIT_MS, followTimer, followUp, goesAhead, guardedFollowUp, heldEdges, HOLD_MS, holdOn, isPreview, isServiceOp, isStopOp, jumpsAhead, keepUntilState, later, passesFollowUp, passesHeld, previewStaleSeq, putPreviewStaleSeq, sendStale, settleOwedNow, stale, standAside, startNow, stepThenRun, takeForced, waitsFollowUp, Waiting, whenStateWent } from "./clockFollowUp";
+@@ -71,7 +72,7 @@ addEventListener("unhandledrejection", (e) => {
+ /** `m`: the network and counts kept after the last edit, for a model that has stopped (a download still works) */
+ function header(m: typeof kept = null): SaveHeader {
+   const fleetBus = m ? m.fleetBus : api!.fleet_bus(), fleetFerry = m ? m.fleetFerry : api!.fleet_ferry(), fleetFerrySmall = m ? m.fleetFerrySmall : api!.fleet_ferry_small(), fleetFerryLarge = m ? m.fleetFerryLarge : api!.fleet_ferry_large(), fleetPlane = m ? m.fleetPlane : api!.fleet_plane(), fleetTram = m ? m.fleetTram : api!.fleet_tram();
+-  return { game: "anitabuilder", format: SAVE_FORMAT, level: TrackApi.save_level(), city, region: WORLD_ID, cities: CITIES.map(c => c.id), clock: gameNow(), cash: m?.cash ?? api!.cash(), ...loanToSave(loan), fleet: m?.fleet ?? api!.fleet(), fleetFast: m?.fleetFast ?? api!.fleet_fast(), ...(fleetBus ? { fleetBus } : {}), ...(fleetFerry ? { fleetFerry } : {}), ...(fleetFerrySmall ? { fleetFerrySmall } : {}), ...(fleetFerryLarge ? { fleetFerryLarge } : {}), ...(fleetPlane ? { fleetPlane } : {}), ...(fleetTram ? { fleetTram } : {}), fares: { ...fares }, ledger: ledger.map(rounded), hours: hourLedger.map(rounded), regions: savedRegions(rounded), ...(lineDays.size ? { lineDays: savedLineDays(true) } : {}), stars: Object.fromEntries(stars), goals: Object.fromEntries(goals), notes: Object.fromEntries(lineNotes), ...savedHeaderExtras(), ...(diagramCities.length ? { schematic: [...diagramCities] } : {}), mode, start: startZone, ...(dayPinned ? { dayShift } : {}), opened: opened && [...opened], ...(demandFine ? { demandFine } : {}), ...(demandBuilt?.length ? { demandBuilt } : {}), newCars: newLineCars, ...(Object.keys(newLineHeadway).length ? { newHeadway: newLineHeadway } : {}), ...(newLineWeekendShare !== null ? { newWeekendShare: newLineWeekendShare } : {}), ...(guide ? { guide } : {}), ...(achievements ? { achievements: Object.fromEntries(achievements) } : {}), ...(home ? { home } : {}), ...(copyOf ? { copy: copyOf } : {}), ...(createdVersion ? { createdVersion } : {}), ...(migratedFrom ? { migratedFrom } : {}), ...(crossoverRetryVersion ? { crossoverRetryVersion } : {}), ...(borderFactor !== 1 ? { borderFactor } : {}), ...(modded ? { modded } : {}) };
++  return { game: "anitabuilder", format: SAVE_FORMAT, level: TrackApi.save_level(), city, region: WORLD_ID, cities: CITIES.map(c => c.id), clock: gameNow(), cash: m?.cash ?? api!.cash(), ...loanToSave(loan), fleet: m?.fleet ?? api!.fleet(), fleetFast: m?.fleetFast ?? api!.fleet_fast(), ...(fleetBus ? { fleetBus } : {}), ...(fleetFerry ? { fleetFerry } : {}), ...(fleetFerrySmall ? { fleetFerrySmall } : {}), ...(fleetFerryLarge ? { fleetFerryLarge } : {}), ...(fleetPlane ? { fleetPlane } : {}), ...(fleetTram ? { fleetTram } : {}), fares: { ...fares }, ledger: ledger.map(rounded), hours: hourLedger.map(rounded), regions: savedRegions(rounded), ...(lineDays.size ? { lineDays: savedLineDays(true) } : {}), stars: Object.fromEntries(stars), goals: Object.fromEntries(goals), notes: Object.fromEntries(lineNotes), ...savedHeaderExtras(), ...savedLineIds(), ...(diagramCities.length ? { schematic: [...diagramCities] } : {}), mode, start: startZone, ...(dayPinned ? { dayShift } : {}), opened: opened && [...opened], ...(demandFine ? { demandFine } : {}), ...(demandBuilt?.length ? { demandBuilt } : {}), newCars: newLineCars, ...(Object.keys(newLineHeadway).length ? { newHeadway: newLineHeadway } : {}), ...(newLineWeekendShare !== null ? { newWeekendShare: newLineWeekendShare } : {}), ...(guide ? { guide } : {}), ...(achievements ? { achievements: Object.fromEntries(achievements) } : {}), ...(home ? { home } : {}), ...(copyOf ? { copy: copyOf } : {}), ...(createdVersion ? { createdVersion } : {}), ...(migratedFrom ? { migratedFrom } : {}), ...(crossoverRetryVersion ? { crossoverRetryVersion } : {}), ...(borderFactor !== 1 ? { borderFactor } : {}), ...(modded ? { modded } : {}) };
+ }
+ 
+ /** The game as file bytes. The network and header are taken at once, before anything awaits. */
+@@ -325,7 +326,8 @@ async function openSave(bytes: Uint8Array, from: "autosave" | "file" | "new", fr
+   const { track } = decoded;
+   const h: SaveHeader = currentZones(fresh
+     ? { ...decoded.header, clock: startClock(fresh), cash: START_CASH, loan: undefined, loanPay: undefined, loanDays: undefined, ledger: [], hours: [], regions: undefined, lineDays: undefined, stars: undefined, goals: undefined, notes: undefined, newCars: undefined, newHeadway: undefined, newWeekendShare: undefined, guide: undefined, achievements: undefined, home: undefined, ...newGameHeader(fresh) }
+-    : decoded.header);
++    // MOD (line keys): what the header keeps by line id, under the ids the lines have once loaded
++    : rekeyLines(decoded.header));
+   if (!isThisWorld(h)) throw new Error("This save is for another world.");
+   if (isRetiredTrackFormat(track)) throw new Error("This save is from an older version of the game and no longer opens.");
+   // T-4014: a newer build's blocks or flag bits (`decodeSave` has refused its level, header and magic already); before
+diff --git a/trainworld/app/src/workers/clockEdits.ts b/trainworld/app/src/workers/clockEdits.ts
+index bbdf0da..b77de06 100644
+--- a/trainworld/app/src/workers/clockEdits.ts
++++ b/trainworld/app/src/workers/clockEdits.ts
+@@ -18,6 +18,7 @@ import { stateRows } from "./clockMain";
+ import { settleOwedNow } from "./clockFollowUp";
+ import { gameNow } from "./clockMoney";
+ import { api, fares, freezeCheckpoint, edgeWaysSaved, hiddenLines, linePrefsSaved, lineShapes, stationPrefsSaved, loanOp, newLineCars, newLineHeadway, newLineWeekendShare, putFares, putNewLineCars, putNewLineWeekendShare, send, TRAM_MAX_CARS, TRAM_NEW_CARS } from "./clockState";
++import { lineIdsField } from "./lineKeys";
+ 
+ // ---------------------------------------------------------------- edits
+ 
+@@ -140,6 +141,13 @@ export function savedHeaderExtras(): Pick<SaveHeader, "shapes" | "hidden" | "lin
+   return { ...savedShapes(alive), ...savedHidden(alive), ...savedLinePrefs(alive), ...station };
+ }
+ 
++/** MOD (line keys): the header's `lineIds`, the live lines' ids where a load would number them otherwise */
++export function savedLineIds(): Pick<SaveHeader, "lineIds"> {
++  const info = api!.lines_info(), ids: number[] = [];
++  for (let i = 0; i < info.length; i += 22) ids.push(info[i]);
++  return lineIdsField(ids);
++}
++
+ /** T-3319: a new line takes no shape left by a deleted line whose id it reuses; a copy takes its source's. */
+ export function newLineShape(op: EditOp, line: number) {
+   if (op.op !== "addLine" && op.op !== "addBusLine" && op.op !== "addFerryLine" && op.op !== "copyLine") return;
+diff --git a/trainworld/app/src/workers/lineKeys.ts b/trainworld/app/src/workers/lineKeys.ts
+new file mode 100644
+index 0000000..5520ce6
+--- /dev/null
++++ b/trainworld/app/src/workers/lineKeys.ts
+@@ -0,0 +1,51 @@
++// MOD (line keys): the save header keeps several things by line id (bullet shapes, hidden lines, line preferences,
++// each line's own fare multiple, station notes, each line's recent days of money). The track model gives a loaded
++// game's lines new ids, 0, 1, 2 ... in the order they were saved (sim/src/track/save.rs `alloc_line` in `decode`),
++// so once a line had been deleted, the ids after it moved down by one at the next load and those header entries
++// landed on another line or on none: a line's bullet changed shape by itself, a hidden line showed again, and so on.
++// The header now lists the saved lines' ids in their order (`SaveHeader.lineIds`, only where they are not already
++// 0, 1, 2 ...), and a load puts every such entry under the line's new id. A save from before keeps its keys as they
++// were (nothing tells which lines it had).
++
++import type { SaveHeader } from "./saveFile";
++
++/** the header's `lineIds` for these live lines (ascending, as the track model writes them): absent where they are
++ * 0, 1, 2 ... already, as a load numbers them */
++export function lineIdsField(ids: readonly number[]): Pick<SaveHeader, "lineIds"> {
++  const sorted = [...ids].sort((a, b) => a - b);
++  return sorted.every((id, i) => id === i) ? {} : { lineIds: sorted };
++}
++
++/** Entries of a line no longer there go under ids no new line takes, so they never land on one. */
++export const GONE_BASE = 1_000_000;
++
++/** `h` with every entry kept by line id under the id the line has once loaded (`lineIds`' place); `h` itself
++ * where it has no `lineIds` */
++export function rekeyLines(h: SaveHeader): SaveHeader {
++  const ids = h.lineIds;
++  if (!Array.isArray(ids) || !ids.length) return h;
++  const now = new Map<string, string>();
++  ids.forEach((id, i) => now.set(String(id), String(i)));
++  const live = <T>(r: Record<string, T> | undefined): Record<string, T> | undefined => {
++    if (!r) return r;
++    const out: Record<string, T> = {};
++    for (const [k, v] of Object.entries(r)) { const n = now.get(k); if (n !== undefined) out[n] = v; }
++    return out;
++  };
++  const out: SaveHeader = { ...h, lineIds: undefined };
++  if (h.shapes) out.shapes = live(h.shapes);
++  if (h.linePrefs) out.linePrefs = live(h.linePrefs);
++  if (h.lineDays) out.lineDays = live(h.lineDays);
++  if (Array.isArray(h.hidden)) out.hidden = h.hidden.flatMap((k) => { const n = now.get(k); return n === undefined ? [] : [n]; });
++  if (h.fares?.lines) out.fares = { ...h.fares, lines: live(h.fares.lines) };
++  if (h.notes) {
++    // a gone line's note is kept (so a new line does not take the same one), under an id no line has
++    const notes: NonNullable<SaveHeader["notes"]> = {};
++    for (const [k, v] of Object.entries(h.notes)) {
++      const n = now.get(k);
++      notes[n ?? (!/^\d+$/.test(k) || Number(k) >= GONE_BASE ? k : String(GONE_BASE + Number(k)))] = v;
++    }
++    out.notes = notes;
++  }
++  return out;
++}
+diff --git a/trainworld/app/src/workers/saveFile.ts b/trainworld/app/src/workers/saveFile.ts
+index 9c2cb0e..fc75564 100644
+--- a/trainworld/app/src/workers/saveFile.ts
++++ b/trainworld/app/src/workers/saveFile.ts
+@@ -144,6 +144,10 @@ export interface SaveHeader {
+   /** T-3319: the bullet shape of each line the player gave one, by line id; absent for none (older saves
+    * too), every line then taking its mode's from Settings */
+   shapes?: Record<string, LineShape>;
++  /** MOD (line keys, workers/lineKeys.ts): the ids of the saved lines in the order the track model wrote them, which
++   * a load numbers 0, 1, 2 ...; what the header keeps by line id is put under those on a load. Absent where they were
++   * 0, 1, 2 ... already, and in older saves (their keys are taken as they are) */
++  lineIds?: number[];
+   /** T-3420: the ids of the lines the player hid on the map; absent for none (older saves too) */
+   hidden?: string[];
+   /** T-3409: the zones the schematic is of; absent for the whole network (older saves too); `[NO_CITIES]` for none (T-3886) */
+@@ -228,7 +232,7 @@ export interface GuideSave { done: number; hidden?: true; closed?: true; card?:
+ 
+ /** T-1826: every header field this build reads, so a field added to `SaveHeader` must be listed. */
+ const HEADER_FIELDS: Record<keyof SaveHeader, true> = {
+-  game: true, format: true, city: true, region: true, cities: true, clock: true, cash: true, loan: true, loanPay: true, loanDays: true, fleet: true, fleetFast: true,
++  lineIds: true, game: true, format: true, city: true, region: true, cities: true, clock: true, cash: true, loan: true, loanPay: true, loanDays: true, fleet: true, fleetFast: true,
+   fleetBus: true, fleetFerry: true, fleetFerrySmall: true, fleetFerryLarge: true, fleetPlane: true, fleetTram: true, fares: true, ledger: true, hours: true, regions: true, lineDays: true, stars: true, goals: true, notes: true, shapes: true, hidden: true, schematic: true, mode: true, start: true,
+   dayShift: true, opened: true, demandFine: true, demandBuilt: true, newCars: true, newHeadway: true, newWeekendShare: true, level: true, guide: true, achievements: true, home: true, copy: true, modded: true, createdVersion: true, migratedFrom: true, crossoverRetryVersion: true, borderFactor: true, linePrefs: true, stationPrefs: true, edgeWays: true,
+ };
