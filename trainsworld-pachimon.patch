@@ -598,10 +598,20 @@ index f250488..5ca7875 100644
  
  /** Whether a parsed value stays inside the limits: depth, node (up to `maxNodes`) and key counts, string lengths,
 diff --git a/trainworld/app/src/game/stretchMoney.ts b/trainworld/app/src/game/stretchMoney.ts
-index 7c65e71..e8724e6 100644
+index 7c65e71..0d8c79d 100644
 --- a/trainworld/app/src/game/stretchMoney.ts
 +++ b/trainworld/app/src/game/stretchMoney.ts
-@@ -76,7 +76,7 @@ let memo: { shape: WorldView; t: MoneyTerms; dv: DemandView; run: string; out: S
+@@ -62,6 +62,9 @@ export interface StretchMoney {
+   /** T-2452: per running bus or ferry line's number, each stretch between its stops (run 0's order):
+    * its figures (`bare`: no vehicles run), and its fares over costs (`NO_PROFIT` where none) */
+   buses: Map<number, { stretches: StretchFigures[]; ratio: Float32Array }>;
++  /** MOD (stretch figures): per running line's id, each stretch between its stops (run 0's order, both ways): the
++   * line's own part of the money placed there (its fares, its running, its share of upkeep) */
++  lineStretches: Map<string, StretchFigures[]>;
+ }
+ /** What `perKm` holds where there is no figure. */
+ export const NO_PROFIT = 1e30;
+@@ -76,7 +79,7 @@ let memo: { shape: WorldView; t: MoneyTerms; dv: DemandView; run: string; out: S
  export const stretchMoney = computed<StretchMoney | null>(() => {
    const shape = moneyWorld.value, w = world.value, t = moneyTerms.value, dv = demandView.value, m = moneyState.peek();
    if (!shape || !w || !t || !dv || !m) return null;
@@ -610,6 +620,71 @@ index 7c65e71..e8724e6 100644
    for (const l of w.save.lines) run += `|${l.tphP.join()},${w.lineStats[l.id]?.cars},${boatOf(w.lineStats[l.id]?.bus)},${busSizeOf(w.lineStats[l.id]?.bus)},${lineRunFactor(l.num)}`;
    for (const e of w.edges) if (e.built) run += `,${e.id}`;
    if (memo && memo.shape === shape && memo.t === t && memo.dv === dv && memo.run === run) return memo.out;
+@@ -93,10 +96,13 @@ export function stretchMoneyOf(w: WorldView, t: MoneyTerms, dv: DemandView, shap
+   const edgeById = new Map(w.edges.map((e) => [e.id, e]));
+   /** every amount placed, each on its span of an edge */
+   const spans: Span[] = [];
++  /** MOD (stretch figures): the whole edges' spans, on no stretch of their line */
++  const wholes = new Set<Span>();
+   /** a whole edge's span for a line's share of its upkeep */
+   const whole = (edge: number, line: string): Span => {
+     const s: Span = { edge, from: 0, to: edgeById.get(edge)?.lengthM ?? 0, line, m: zero() };
+     spans.push(s);
++    wholes.add(s);
+     return s;
+   };
+   // trains a day of each running line, the weight `line_upkeep` splits shared upkeep by
+@@ -327,7 +333,49 @@ export function stretchMoneyOf(w: WorldView, t: MoneyTerms, dv: DemandView, shap
+     figs.forEach((f, j) => (r[j] = ratioOf(f)));
+     buses.set(Number(id), { stretches: figs, ratio: r });
+   }
+-  return { edges, stretches, stretchAt, ratio, edgeN, buses };
++  // MOD (stretch figures): each line's own stretches, its way back's spans on the run 0 stretch they cover
++  const lineStretches: StretchMoney["lineStretches"] = new Map();
++  for (const [id, figs] of busFigs) lineStretches.set(id, figs);
++  for (const l of w.save.lines) {
++    const pieces = placed.get(l.id);
++    if (!pieces) continue;
++    const st = w.lineStats[l.id];
++    const figs: StretchFigures[] = pieces.map((p) => {
++      const f: StretchFigures = { fares: 0, running: 0, upkeep: 0, km: 0, bare: !((weight.get(l.id) ?? 0) > 0), noFigures: dark.has(l.id) };
++      for (const s of p) { add(f, s.m, 1); f.km += (s.to - s.from) / 1000; }
++      return f;
++    });
++    placedBack.get(l.id)?.forEach((p, j) => {
++      const k = run0Stop(l.stops, st?.backRun, j + 1);
++      if (k >= 0 && k < figs.length) for (const s of p) add(figs[k], s.m, 1);
++    });
++    lineStretches.set(l.id, figs);
++  }
++  // a line's whole-edge spans of upkeep are on no stretch: each edge's share by the line's stretches' metres on it
++  const upkeepOf = new Map<string, Map<number, number>>();
++  for (const s of spans) {
++    if (!wholes.has(s) || !(s.m.upkeep > 0)) continue;
++    let v = upkeepOf.get(s.line);
++    if (!v) upkeepOf.set(s.line, (v = new Map()));
++    v.set(s.edge, (v.get(s.edge) ?? 0) + s.m.upkeep);
++  }
++  for (const [id, ups] of upkeepOf) {
++    const pieces = placed.get(id), figs = lineStretches.get(id);
++    if (!pieces || !figs || figs === busFigs.get(id)) continue;
++    const on = new Map<number, { k: number; m: number }[]>();
++    const note = (p: Span[], k: number) => { for (const s of p) { const v = on.get(s.edge) ?? []; v.push({ k, m: s.to - s.from }); on.set(s.edge, v); } };
++    pieces.forEach((p, k) => note(p, k));
++    const st = w.lineStats[id], stops = w.save.lines.find((x) => x.id === id)?.stops ?? [];
++    placedBack.get(id)?.forEach((p, j) => { const k = run0Stop(stops, st?.backRun, j + 1); if (k >= 0 && k < figs.length) note(p, k); });
++    for (const [edge, u] of ups) {
++      const v = on.get(edge);
++      if (!v) continue;
++      let total = 0;
++      for (const x of v) total += x.m;
++      for (const x of v) figs[x.k].upkeep += total > 0 ? u * x.m / total : u / v.length;
++    }
++  }
++  return { edges, stretches, stretchAt, ratio, edgeN, buses, lineStretches };
+ }
+ 
+ /** An amount placed on a line's span of an edge, metres from its end a. */
 diff --git a/trainworld/app/src/game/touristDemand.ts b/trainworld/app/src/game/touristDemand.ts
 new file mode 100644
 index 0000000..1dfd63d
@@ -998,7 +1073,7 @@ index 09c435d..df5de10 100644
  }
  /** T-3028: the fare multiplier on bus lines; T-3915: on BRT lines with `brt`. */
 diff --git a/trainworld/app/src/i18n/context.json b/trainworld/app/src/i18n/context.json
-index f955e8d..2935ebc 100644
+index f955e8d..89ccabf 100644
 --- a/trainworld/app/src/i18n/context.json
 +++ b/trainworld/app/src/i18n/context.json
 @@ -2203,6 +2203,8 @@
@@ -1010,7 +1085,7 @@ index f955e8d..2935ebc 100644
    "settingsTab.green": "Settings, Theme: the green colour theme.",
    "settingsTab.language": "Settings: the language picker's name, first line of the hover on its globe icon and the select's accessible name.",
    "settingsTab.languageAi": "Settings: second line of the hover on the language picker's globe icon, so players know the translations are machine-made.",
-@@ -4086,5 +4088,110 @@
+@@ -4086,5 +4088,112 @@
    "schedulePanel.removeTrain": "Button or action in Exact schedule mode to remove the selected train.",
    "schedulePanel.leaveExactAsk": "Confirmation prompt when switching away from Exact schedule mode.",
    "schedulePanel.dropTrainChanges": "Confirm button in the prompt when leaving Exact schedule mode.",
@@ -1120,7 +1195,9 @@ index f955e8d..2935ebc 100644
 +  "busInspector.seatsTip": "Hover on the large/small seated bus button: its seat count; riders cannot stand.",
 +  "toolNotes.oneWay": "Button on a touch screen, in the line tool's note, standing in for Shift+click: while on, the next tap on a station makes it a stop served one way only.",
 +  "toolNotes.oneWayTap": "Hint shown while the One way button is on in the line tool: what the next tap does.",
-+  "lineInspector.stretchCrowding": "Heading in a rail line view: bars of how full the trains are on each stretch between stations."
++  "lineInspector.stretchCrowding": "Heading in a rail line view: bars of how full the trains are on each stretch between stations.",
++  "lineInspector.stretchPickHint": "Hint under the stretch crowding bars in a rail line view: clicking a bar shows that stretch's figures underneath.",
++  "lineInspector.stretchPickTip": "Tooltip on the heading of the picked stretch's figures (riders a day, fares, running costs, upkeep) in a rail line view."
  }
 diff --git a/trainworld/app/src/i18n/messages/ca.json b/trainworld/app/src/i18n/messages/ca.json
 index e60542e..fd4a848 100644
@@ -1161,7 +1238,7 @@ index ea7bd64..fe0689c 100644
    "moneyTab.trains": "Züge",
    "moneyTab.tramCarTip": "Ein Straßenbahnwagen kostet {price}. Betriebskosten: {rule}. Straßenbahnlinien nutzen nur diese.",
 diff --git a/trainworld/app/src/i18n/messages/en.json b/trainworld/app/src/i18n/messages/en.json
-index ebc14a6..333ea2b 100644
+index ebc14a6..abfcc4d 100644
 --- a/trainworld/app/src/i18n/messages/en.json
 +++ b/trainworld/app/src/i18n/messages/en.json
 @@ -1475,7 +1475,7 @@
@@ -1197,7 +1274,7 @@ index ebc14a6..333ea2b 100644
    "settingsTab.green": "Green",
    "settingsTab.language": "Language",
    "settingsTab.languageAi": "Non-English text is translated by AI",
-@@ -4086,5 +4088,110 @@
+@@ -4086,5 +4088,112 @@
    "changelog.area.community": "Community",
    "changelog.area.performance": "Performance",
    "changelog.area.other": "Other",
@@ -1307,7 +1384,9 @@ index ebc14a6..333ea2b 100644
 +  "busInspector.seatsTip": "{seats} seats, no standing",
 +  "toolNotes.oneWay": "One way",
 +  "toolNotes.oneWayTap": "Tap a stop to serve it one way only (tap it again for both ways)",
-+  "lineInspector.stretchCrowding": "Crowding by stretch"
++  "lineInspector.stretchCrowding": "Crowding by stretch",
++  "lineInspector.stretchPickHint": "Click a bar for that stretch's riders and money below",
++  "lineInspector.stretchPickTip": "This line's riders on this stretch, and its own fares, running costs and share of upkeep there (on the day shown)"
  }
 diff --git a/trainworld/app/src/i18n/messages/es.json b/trainworld/app/src/i18n/messages/es.json
 index c09db50..6f7a4fb 100644
@@ -1367,7 +1446,7 @@ index 09dad6e..24f65b3 100644
    "moneyTab.trains": "Kereta",
    "moneyTab.tramCarTip": "Satu gerbong trem seharga {price}. Biaya operasi {rule}. Lini trem hanya memakai gerbong ini.",
 diff --git a/trainworld/app/src/i18n/messages/ja.json b/trainworld/app/src/i18n/messages/ja.json
-index 8fdbd70..da7ccb2 100644
+index 8fdbd70..1e1a5b3 100644
 --- a/trainworld/app/src/i18n/messages/ja.json
 +++ b/trainworld/app/src/i18n/messages/ja.json
 @@ -1451,7 +1451,7 @@
@@ -1403,7 +1482,7 @@ index 8fdbd70..da7ccb2 100644
    "settingsTab.scheme2": "2色",
    "settingsTab.scheme3": "3色",
    "settingsTab.schemeColorblind": "色覚対応",
-@@ -4086,5 +4088,110 @@
+@@ -4086,5 +4088,112 @@
    "changelog.area.community": "コミュニティ",
    "changelog.area.performance": "パフォーマンス",
    "changelog.area.other": "その他",
@@ -1513,7 +1592,9 @@ index 8fdbd70..da7ccb2 100644
 +  "busInspector.seatsTip": "座席{seats}、立席なし",
 +  "toolNotes.oneWay": "片方向",
 +  "toolNotes.oneWayTap": "片方向だけ停まる駅をタップ（もう一度タップで両方向に戻る）",
-+  "lineInspector.stretchCrowding": "駅間の混雑"
++  "lineInspector.stretchCrowding": "駅間の混雑",
++  "lineInspector.stretchPickHint": "棒をクリックすると、その区間の輸送人員と収支を下に表示します",
++  "lineInspector.stretchPickTip": "この路線がこの区間で運ぶ乗客と、この路線の分の運賃収入・運行費・維持費（表示中の日）"
  }
 diff --git a/trainworld/app/src/i18n/messages/ko.json b/trainworld/app/src/i18n/messages/ko.json
 index 8eaca8f..320e199 100644
@@ -1630,7 +1711,7 @@ index 498a8c8..e06c425 100644
    "moneyTab.trains": "列車",
    "moneyTab.tramCarTip": "一節路面電車車廂要{price}。運行費用為{rule}。路面電車路線只用這種車廂。",
 diff --git a/trainworld/app/src/i18n/sources/ja.json b/trainworld/app/src/i18n/sources/ja.json
-index 61b6009..f8505fc 100644
+index 61b6009..405794a 100644
 --- a/trainworld/app/src/i18n/sources/ja.json
 +++ b/trainworld/app/src/i18n/sources/ja.json
 @@ -1754,10 +1754,10 @@
@@ -1648,7 +1729,7 @@ index 61b6009..f8505fc 100644
    "moneyTab.today": "Today",
    "moneyTab.trains": "Trains",
    "moneyTab.tramCarTip": "A tram car costs {price}. Running costs {rule}. Tram lines use only these.",
-@@ -4086,5 +4086,108 @@
+@@ -4086,5 +4086,110 @@
    "changelog.area.community": "Community",
    "changelog.area.performance": "Performance",
    "changelog.area.other": "Other",
@@ -1756,7 +1837,9 @@ index 61b6009..f8505fc 100644
 +  "settingsTab.redReliefTip": "GSI red relief map, Japan only",
 +  "toolNotes.oneWay": "One way",
 +  "toolNotes.oneWayTap": "Tap a stop to serve it one way only (tap it again for both ways)",
-+  "lineInspector.stretchCrowding": "Crowding by stretch"
++  "lineInspector.stretchCrowding": "Crowding by stretch",
++  "lineInspector.stretchPickHint": "Click a bar for that stretch's riders and money below",
++  "lineInspector.stretchPickTip": "This line's riders on this stretch, and its own fares, running costs and share of upkeep there (on the day shown)"
  }
 diff --git a/trainworld/app/src/main.ts b/trainworld/app/src/main.ts
 index 7e1ccfd..b905f8b 100644
@@ -2946,18 +3029,25 @@ index e7085e0..e6627d6 100644
  
 diff --git a/trainworld/app/src/ui/inspector/StretchCrowding.tsx b/trainworld/app/src/ui/inspector/StretchCrowding.tsx
 new file mode 100644
-index 0000000..fbfe5f6
+index 0000000..7e7a941
 --- /dev/null
 +++ b/trainworld/app/src/ui/inspector/StretchCrowding.tsx
-@@ -0,0 +1,120 @@
+@@ -0,0 +1,174 @@
 +// MOD (stretch crowding): the old Pachimon line panel's bars of each stretch's load, back inline in
 +// the rail line panel. One bar per stretch and direction (the way to the last stop above the stations'
 +// row, the way back below it), its height the busiest hour's riders against the rated load (full at
 +// 150%), coloured as the crowding popup (`crowdColour`). The numbers are the popup's own
-+// (`lineCrowdingDetail`, CrowdingPanel.tsx); a bar's hover says its load.
++// (`lineCrowdingDetail`, CrowdingPanel.tsx); a bar's hover says its load, and a click on it puts that stretch's riders
++// a day and this line's money there under the bars (`PickedStretch`).
 +
 +import { useState } from "preact/hooks";
 +import { accountVersion, capacity } from "../../game/boarding";
++import { demandView } from "../../game/demand";
++import { distance, forecast, money, moneyNegative, perDistance, distUnit } from "../../game/format";
++import { profitColour } from "../../game/palette";
++import { stretchMoney } from "../../game/stretchMoney";
++import { shownDayPhrase } from "../../game/ui";
++import { dailyRiders } from "../../map/trackHover";
 +import { lineSeconds } from "../../game/clock";
 +import { DAY_KIND_NAME } from "../../game/days";
 +import { kindIn, lineCountry } from "../../game/holidays";
@@ -2968,7 +3058,7 @@ index 0000000..fbfe5f6
 +import { stationNames, world } from "../../game/world";
 +import { t, tNumber } from "../../i18n";
 +import { useClockQuery } from "../useClockQuery";
-+import { Segmented } from "../widgets";
++import { Row, Segmented } from "../widgets";
 +import { aggregateSeg, type CrowdingDetail, type DayChoice, formatHour, hoursFor, type IntervalChoice, parseDetail, PERIOD_ICONS, type SegCell, type SingleInterval } from "./CrowdingPanel";
 +
 +/** A bar's height at this share of the rated load fills its half. */
@@ -2978,6 +3068,8 @@ index 0000000..fbfe5f6
 +  const w = world.value;
 +  const [day, setDay] = useState<DayChoice>("current");
 +  const [interval, setInterval] = useState<IntervalChoice>("current");
++  // MOD (stretch figures): the stretch (run 0's order) whose figures show under the bars
++  const [pick, setPick] = useState<number | null>(null);
 +  const running = st.status === "running";
 +  const localSec = lineSeconds(st);
 +  const localHour = Math.floor((((localSec % 86400) + 86400) % 86400) / 3600);
@@ -3025,8 +3117,9 @@ index 0000000..fbfe5f6
 +    const on = c.hasData && c.riders >= 0.5;
 +    const back = run === 1;
 +    return (
-+      <span key={k} class={"sc-bar" + (back ? " back" : "")}
-+        data-tip={tip(back ? names[k + 1] : names[k], back ? names[k] : names[k + 1], c)}>
++      <span key={k} class={"sc-bar" + (back ? " back" : "") + (k === pick ? " picked" : "")}
++        data-tip={tip(back ? names[k + 1] : names[k], back ? names[k] : names[k + 1], c)}
++        onClick={() => setPick(k === pick ? null : k)}>
 +        {on && <i style={{ height: `${Math.max(6, Math.min(100, (ratio / FULL_AT) * 100))}%`, background: crowdColour(ratio) }} />}
 +      </span>
 +    );
@@ -3067,6 +3160,50 @@ index 0000000..fbfe5f6
 +      </div>
 +      {twoWay && <div class="sc-row back">{Array.from({ length: s }, (_, k) => bar(k, 1))}</div>}
 +      {twoWay && <div class="sc-dir muted small">{t("schedulePanel.to", { station: names[0] })}</div>}
++      {pick !== null && pick < s ? <PickedStretch l={l} st={st} k={pick} from={names[pick]} to={names[pick + 1]} /> : <div class="muted small sc-hint">{t("lineInspector.stretchPickHint")}</div>}
++    </div>
++  );
++}
++
++/** MOD (stretch figures): the picked stretch `k` of line `l`: its riders a day, both ways (as the Traffic view counts
++ * them), and the line's own money there on the day shown (`StretchMoney.lineStretches`: its fares by paid passenger-km,
++ * its running trains by length, its share of the track's and stations' upkeep). */
++function PickedStretch({ l, st, k, from, to }: { l: LineInput; st: LineStats; k: number; from: string; to: string }) {
++  const dv = demandView.value, sm = stretchMoney.value;
++  const riders = dailyRiders(dv, l.id, l.stops, k);
++  const f = sm?.lineStretches.get(l.id)?.[k];
++  const neg = (v: number) => <span class={moneyNegative(v) ? "money-neg" : undefined}>{money(v)}</span>;
++  const vehicles = st.tram ? "trams" : "trains";
++  let rows;
++  if (!dv || !sm || !f || f.noFigures) rows = <Row label={t("trackHover.calculating")} />;
++  else {
++    const profit = f.fares - f.running - f.upkeep, costs = f.running + f.upkeep, perKm = f.km > 0 ? profit / f.km : 0;
++    const ratio = costs > 0 ? f.fares / costs : null;
++    rows = (
++      <>
++        <Row label={t("trackInspector.stretchFares")}>{neg(f.fares)}</Row>
++        <Row label={t("trackInspector.stretchRunning", { vehicles })}>{neg(-f.running)}</Row>
++        <Row label={t("trackInspector.stretchUpkeep")}>{neg(-f.upkeep)}</Row>
++        <Row label={t("trackInspector.stretchProfit")} bold>{neg(profit)}</Row>
++        <Row label={t("trackInspector.stretchPerKm", { unit: distUnit() })}>{neg(perDistance(perKm))}</Row>
++        {ratio !== null && (
++          <Row label={t("trackInspector.stretchCover")}>
++            <span class="stretch-cover" style={{ background: profitColour(ratio) }}>{tNumber(Math.round(100 * ratio))}%</span>
++          </Row>
++        )}
++      </>
++    );
++  }
++  return (
++    <div class="sc-picked">
++      <div class="h" data-tip={t("lineInspector.stretchPickTip")}>
++        {from} → {to}
++        <span class="right muted">{f && f.km > 0 ? distance(f.km * 1000) + " · " : ""}{shownDayPhrase.value}</span>
++      </div>
++      <ul class="rows">
++        <Row label={t("trackInspector.ridersHere")} bold>{riders === null ? t("trackHover.calculating") : t("trackInspector.ridersValue", { n: riders < 0.5 ? "0" : forecast(riders) })}</Row>
++        {rows}
++      </ul>
 +    </div>
 +  );
 +}
@@ -3529,10 +3666,10 @@ index 0000000..7d06d5d
 +  return parts.join("・");
 +}
 diff --git a/trainworld/app/src/ui/style-main.css b/trainworld/app/src/ui/style-main.css
-index b0eee21..b46161f 100644
+index b0eee21..e84a325 100644
 --- a/trainworld/app/src/ui/style-main.css
 +++ b/trainworld/app/src/ui/style-main.css
-@@ -916,3 +916,18 @@ html.no-blueprints .stn-label.plan { display: none; }
+@@ -916,3 +916,22 @@ html.no-blueprints .stn-label.plan { display: none; }
    #topbar .clock-text { justify-content: flex-start; }
  }
  
@@ -3546,6 +3683,10 @@ index b0eee21..b46161f 100644
 +.stretch-crowding .sc-bar { flex: 1; min-width: 3px; height: 100%; display: flex; align-items: flex-end; background: var(--shade); }
 +.stretch-crowding .sc-bar.back { align-items: flex-start; }
 +.stretch-crowding .sc-bar > i { display: block; width: 100%; }
++.stretch-crowding .sc-bar { cursor: pointer; }
++.stretch-crowding .sc-bar.picked { outline: 2px solid var(--text); outline-offset: -1px; }
++.stretch-crowding .sc-hint { margin-top: 4px; }
++.stretch-crowding .sc-picked { margin-top: 8px; }
 +.stretch-crowding .sc-names { display: flex; gap: 1px; }
 +.stretch-crowding .sc-names > span { flex: 1; min-width: 3px; display: flex; flex-direction: column; align-items: center; overflow: hidden; }
 +.stretch-crowding .sc-names > span.end { flex: 0.5; }
