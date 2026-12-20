@@ -2250,6 +2250,19 @@ index 4ba5168..7e8f918 100644
  
  /** One 4 m pitch in a stroke byte. A double spread around an island needs up to 26 m. */
  export const LANE_ONE = 36;
+diff --git a/trainworld/app/src/map/profiles.ts b/trainworld/app/src/map/profiles.ts
+index 2f6e464..b3c36a9 100644
+--- a/trainworld/app/src/map/profiles.ts
++++ b/trainworld/app/src/map/profiles.ts
+@@ -9,7 +9,7 @@
+ /** The sim's `params::SLOTS` (the clock worker checks it against `TrackApi.profile_slots`). */
+ export const SLOTS = 5;
+ /** The sim's `timing::PROFILE_VARS` (checked against `TrackApi.profile_vars`). */
+-export const PROFILE_VARS = 17;
++export const PROFILE_VARS = 64;
+ /** Profiles a run has: its slots' and their variants. */
+ export const PROFILES_PER_RUN = SLOTS * PROFILE_VARS;
+ /** Profiles a line has: both runs'. */
 diff --git a/trainworld/app/src/ui/AccountPanel.tsx b/trainworld/app/src/ui/AccountPanel.tsx
 index c4e654d..19c04bc 100644
 --- a/trainworld/app/src/ui/AccountPanel.tsx
@@ -5621,7 +5634,7 @@ index 4283e56..8e388a2 100644
          let i = e as usize;
          // (not `i + 1 >= len`: on wasm32 `u32::MAX + 1` wraps to 0, a dead run entry's piece)
 diff --git a/trainworld/sim/src/track/params.rs b/trainworld/sim/src/track/params.rs
-index 3622e07..450c6a8 100644
+index 3622e07..4b8febe 100644
 --- a/trainworld/sim/src/track/params.rs
 +++ b/trainworld/sim/src/track/params.rs
 @@ -315,6 +315,10 @@ pub const LARGE_BOAT_PRICE: f64 = 50.0;
@@ -5635,6 +5648,16 @@ index 3622e07..450c6a8 100644
  /// A Medium boat's riders at crush: two train cars (T-2195), 320 at the rated load; `ferry::Boat::cars`.
  pub const BOAT_CRUSH: f64 = 2.0 * crate::shared::CRUSH_PER_CAR;
  
+@@ -592,6 +596,9 @@ pub const SECTION_BASE_S: f64 = 70.0;
+ /// Signalling braking rate behind the block length term `v / 0.6`.
+ pub const SIGNAL_BRAKE: f64 = 0.6;
+ pub const SINGLE_TRACK_MARGIN_S: f64 = 120.0;
++/// MOD (single track): the farthest back (m) a train waits out a single-track block at the last stop
++/// before it, where that stop's track is its own (`timing::single::stop_wait`); farther, at the block.
++pub const SINGLE_TRACK_WAIT_AT_STOP_M: f64 = 1500.0;
+ pub const PLATFORM_MARGIN_S: f64 = 60.0;
+ pub const PASSING_S: f64 = 40.0;
+ pub const TERMINUS_MARGIN_S: f64 = 60.0;
 diff --git a/trainworld/sim/src/track/perdir.rs b/trainworld/sim/src/track/perdir.rs
 index cc67d5a..10bc1aa 100644
 --- a/trainworld/sim/src/track/perdir.rs
@@ -6358,7 +6381,7 @@ index bd03092..1a46cb6 100644
              let mut s = vec![];
              for _ in 0..num!(u32) {
 diff --git a/trainworld/sim/src/track/service/lattice.rs b/trainworld/sim/src/track/service/lattice.rs
-index a257403..f7cfb2f 100644
+index a257403..6ba3753 100644
 --- a/trainworld/sim/src/track/service/lattice.rs
 +++ b/trainworld/sim/src/track/service/lattice.rs
 @@ -1,6 +1,6 @@
@@ -6443,7 +6466,25 @@ index a257403..f7cfb2f 100644
      /// Each period's slot on local day `day` (`period_slot`) plus `SLOTS` times the day's kind
      /// (weekdays or weekends; always weekdays without `rest_on`).
      pub fn levels_on(&self, day: i64) -> [usize; 5] {
-@@ -422,6 +480,28 @@ pub(crate) fn lattice_deps_local(lat: &Lattice, r: usize, a: f64, b: f64, out: &
+@@ -209,9 +267,16 @@ fn place_of(stretch: usize, k: i64, weekend: bool) -> u32 {
+ /// A place no variant pattern holds.
+ pub const NO_PLACE: u32 = u32::MAX;
+ 
++/// MOD (custom timetable, single track): a custom timetable's departure's place: its timetable `k`,
++/// its number `i` there and whether the day is off, so each train of a timetable can run its own
++/// variant (`timing::single`). Its row stays the weekends' (`row_of_place`), as before it had one.
++fn tt_place(k: usize, i: usize, off: bool) -> u32 {
++    if k >= 1 << 14 || i >= 1 << 16 { NO_PLACE } else { 1 << 31 | (off as u32) << 30 | (k as u32) << 16 | i as u32 }
++}
++
+ // The lead can put a departure on the other side of midnight from its stretch.
+ pub(super) fn row_of_place(place: u32) -> usize {
+-    if place == NO_PLACE { WEEKEND } else { WEEKDAYS }
++    if place == NO_PLACE || place >> 31 == 1 { WEEKEND } else { WEEKDAYS }
+ }
+ 
+ /// The longest a train stands at a terminal for its next departure before it leaves service.
+@@ -422,6 +487,28 @@ pub(crate) fn lattice_deps_local(lat: &Lattice, r: usize, a: f64, b: f64, out: &
          }
          return;
      }
@@ -6459,10 +6500,10 @@ index a257403..f7cfb2f 100644
 +        for day in d0..=d1 + 1 {
 +            let off = lat.cal.row(day) == WEEKEND;
 +            let Some(k) = crate::track::net::Timetable::pick(&tt.days, day, off) else { continue };
-+            for &(t, lev, hw) in &tt.deps[k][r] {
++            for (i, &(t, lev, hw)) in tt.deps[k][r].iter().enumerate() {
 +                let d = day as f64 * DAY_S + t;
 +                if d >= a && d < b {
-+                    out.push((d, lev, hw, NO_PLACE));
++                    out.push((d, lev, hw, tt_place(k, i, off)));
 +                }
 +            }
 +        }
@@ -6472,7 +6513,7 @@ index a257403..f7cfb2f 100644
      let d0 = (a / DAY_S).floor() as i64;
      let d1 = (b / DAY_S).floor() as i64;
      // the last departure before day d0: the day before's last stretch with service
-@@ -561,8 +641,23 @@ impl Service {
+@@ -561,8 +648,23 @@ impl Service {
          Some(DayFleet { trains, auto: net.weekend_auto(l), tph: std::array::from_fn(|s| net.line_tph_on(l, WEEKEND, s)), pace: net.line_pace_rest_of(l as u32) })
      }
  
@@ -6497,7 +6538,7 @@ index a257403..f7cfb2f 100644
          let ls = self.lines.get(l)?;
          if !ls.running || l >= net.line_count() {
              return None;
-@@ -588,6 +683,7 @@ impl Service {
+@@ -588,6 +690,7 @@ impl Service {
                  period_slot: net.period_slot(),
                  hours: Hours::NONE,
                  daily: Some(daily.clone()),
@@ -6505,7 +6546,7 @@ index a257403..f7cfb2f 100644
              });
          }
          let tph = net.line_tph[l];
-@@ -661,7 +757,7 @@ impl Service {
+@@ -661,7 +764,7 @@ impl Service {
              }
              h
          };
@@ -6587,9 +6628,18 @@ index 779c2e3..cf9e5e8 100644
 +    assert_eq!(w.svc.lines[l as usize].crush(), crush);
 +}
 diff --git a/trainworld/sim/src/track/timing.rs b/trainworld/sim/src/track/timing.rs
-index 9bcd527..73a30fc 100644
+index 9bcd527..5e4bcad 100644
 --- a/trainworld/sim/src/track/timing.rs
 +++ b/trainworld/sim/src/track/timing.rs
+@@ -29,7 +29,7 @@ use super::moves::{self, Move, Moves, Pair, Train};
+ use super::service::{TimingKey, hold_plan, lattice_deps_local, lattice_deps_local_moved, lattice_deps_moved, profile_with_plan, Cal, Dep, Lattice, Run, Service, Variant, HANDOVER_TOL_S, NO_PLACE};
+ 
+ /// Variants per run and slot, besides the slot's own timetable.
+-pub const MAX_VARS: usize = 16;
++pub const MAX_VARS: usize = 63;
+ /// Profiles per (line, run, slot) the renderer indexes: the slot's and its variants
+ /// (`((line * 2 + run) * SLOTS + slot) * PROFILE_VARS + var`).
+ pub const PROFILE_VARS: usize = MAX_VARS + 1;
 @@ -115,7 +115,7 @@ impl Built {
                  pk.extend(holds.iter().flat_map(|h| [h.s.to_bits(), h.delay.to_bits(), h.span.to_bits()]));
                  let memo = self.plan_memos.entry((l, r as u8, pk[..3].to_vec())).or_default();
@@ -6599,6 +6649,639 @@ index 9bcd527..73a30fc 100644
              }
          };
          self.new.insert(k, p.clone());
+@@ -146,7 +146,7 @@ struct Cluster {
+     res: Vec<usize>,
+ }
+ 
+-fn clusters(svc: &Service) -> Vec<Cluster> {
++fn clusters(net: &Network, svc: &Service) -> Vec<Cluster> {
+     let cap = &svc.cap;
+     let n = svc.lines.len();
+     let mut up: Vec<usize> = (0..n).collect();
+@@ -159,7 +159,8 @@ fn clusters(svc: &Service) -> Vec<Cluster> {
+     }
+     let mut res = vec![];
+     let mut on = vec![false; n];
+-    for r in (0..cap.res.len()).filter(|&r| cap.wait_point(r).is_some() || cap.is_follow(r)) {
++    // MOD (single track): and the single-track blocks opposing trains meet in (`single`)
++    for r in (0..cap.res.len()).filter(|&r| cap.wait_point(r).is_some() || cap.is_follow(r) || single::single_block(net, svc, r)) {
+         let mut ls: Vec<usize> = cap.users_of(r).iter().map(|u| u.line as usize).collect();
+         ls.extend(cap.wait_point(r).map(|(f, _)| f as usize));
+         ls.extend(cap.plans_of(r).iter().flat_map(|p| [p.fast.0 as usize, p.slow.0 as usize]));
+@@ -221,6 +222,11 @@ fn cluster_key(net: &Network, svc: &Service, c: &mut Cluster, lats: &[Option<Lat
+             if let Some(d) = &lat.daily {
+                 d.words(&mut key);
+             }
++            // MOD (custom timetable): its trains are timed too (`single`)
++            if let Some(tt) = &lat.tt {
++                key.push(fold(tt.days.iter().map(|&d| d as u64)));
++                key.push(fold(tt.deps.iter().flatten().flatten().flat_map(|&(t, lev, hw)| [t.to_bits(), lev as u64, hw.to_bits()])));
++            }
+             key.extend(moves::words(moves.get(li).map_or(&[][..], |m| &**m)));
+         }
+         key.extend(ls.close_stands(net, l).map(f64::to_bits));
+@@ -335,7 +341,7 @@ pub(super) fn spaced_pairs(net: &Network, svc: &mut Service, lines: &[u32]) {
+             in_lines[l as usize] = true;
+         }
+     }
+-    let mut cl: Vec<Cluster> = clusters(svc).into_iter().filter(|c| c.lines.iter().any(|&l| in_lines[l as usize])).collect();
++    let mut cl: Vec<Cluster> = clusters(net, svc).into_iter().filter(|c| c.lines.iter().any(|&l| in_lines[l as usize])).collect();
+     if cl.is_empty() {
+         svc.spaced.clear();
+         return;
+@@ -434,7 +440,7 @@ pub fn retime(net: &Network, svc: &mut Service) {
+     #[cfg(not(target_arch = "wasm32"))]
+     let t0 = std::time::Instant::now();
+     let n = svc.lines.len();
+-    let mut cl = clusters(svc);
++    let mut cl = clusters(net, svc);
+     let lats: Vec<Option<Lattice>> = {
+         let mut on = vec![false; n];
+         cl.iter().flat_map(|c| &c.lines).for_each(|&l| on[l as usize] = true);
+@@ -492,6 +498,9 @@ pub fn retime(net: &Network, svc: &mut Service) {
+     let res: Vec<usize> = cl.iter().zip(&stood).filter(|x| !*x.1).flat_map(|x| x.0.res.iter().copied()).collect();
+     if !res.is_empty() {
+         fit(net, svc, &redo, &lats, &mut built, &res, #[cfg(test)] Some(&mut t_step));
++        // MOD (single track): each train its own wait at single-track blocks, on top of the rest
++        let single = single::single_track_waits(net, svc, &lats, &mut built, &res);
++        install(svc, single, &lats);
+     }
+     for (l, p) in std::mem::take(&mut built.pairs) {
+         svc.pairs.entry(l).or_default().push(p);
+@@ -898,6 +907,11 @@ fn step(x: f64) -> i64 {
+ /// key's timetable; a merge every departure of may is taken first, and only where none is left one
+ /// that may not.
+ fn cluster(each: &[Vec<i64>], ok: impl Fn(&[i64], &[usize]) -> bool) -> (Vec<Vec<i64>>, Vec<usize>) {
++    cluster_to(each, ok, MAX_VARS)
++}
++
++/// `cluster` to at most `most` keys (MOD: `single::cluster_holds` shares the budget out).
++fn cluster_to(each: &[Vec<i64>], ok: impl Fn(&[i64], &[usize]) -> bool, most: usize) -> (Vec<Vec<i64>>, Vec<usize>) {
+     // (key, its departures)
+     let mut keys: Vec<(Vec<i64>, Vec<usize>)> = vec![];
+     let mut sorted: Vec<usize> = (0..each.len()).collect();
+@@ -917,7 +931,7 @@ fn cluster(each: &[Vec<i64>], ok: impl Fn(&[i64], &[usize]) -> bool) -> (Vec<Vec
+         let add = |k: &(Vec<i64>, Vec<usize>)| m.iter().zip(&k.0).map(|(x, y)| (x - y) as f64).sum::<f64>() * k.1.len() as f64;
+         add(a) + add(b) + if ok(&m, &a.1) && ok(&m, &b.1) { 0.0 } else { UNSAFE }
+     };
+-    if keys.len() <= MAX_VARS {
++    if keys.len() <= most {
+         let mut which = vec![0; each.len()];
+         for (k, key) in keys.iter().enumerate() {
+             key.1.iter().for_each(|&i| which[i] = k);
+@@ -934,7 +948,7 @@ fn cluster(each: &[Vec<i64>], ok: impl Fn(&[i64], &[usize]) -> bool) -> (Vec<Vec
+     }
+     let low = |row: &[f64]| row.iter().enumerate().fold((f64::INFINITY, 0), |b, (j, &x)| if x < b.0 { (x, j) } else { b });
+     let mut near: Vec<(f64, usize)> = c.iter().map(|r| low(r)).collect();
+-    while keys.len() > MAX_VARS {
++    while keys.len() > most.max(1) {
+         let bi = (0..keys.len()).min_by(|&a, &b| near[a].0.total_cmp(&near[b].0)).unwrap();
+         let (bi, bj) = (bi.min(near[bi].1), bi.max(near[bi].1));
+         let b = keys.remove(bj);
+@@ -1626,5 +1640,6 @@ fn cluster_follow(items: &[(f64, f64, f64, f64, u8)]) -> (Vec<(f64, f64, f64, f6
+ 
+ pub mod check;
+ 
++mod single;
+ #[cfg(test)]
+ mod tests;
+diff --git a/trainworld/sim/src/track/timing/single.rs b/trainworld/sim/src/track/timing/single.rs
+new file mode 100644
+index 0000000..f5c196a
+--- /dev/null
++++ b/trainworld/sim/src/track/timing/single.rs
+@@ -0,0 +1,531 @@
++//! MOD (single track): each train its own wait at a single-track block, so two trains never meet on
++//! track with no passing place. The capacity pass gives every train of a run in a slot the same mean
++//! wait at a single-track block's entry (`SINGLE_TRACK_MARGIN_S` over the opposing occupancy), which
++//! a train with no opposing train in sight stands for nothing, and which does not stop one meeting an
++//! opposing train inside the block. Here the blocks are reserved train by train, in the order the
++//! trains reach them, over the weekday pattern (`weekday`): a train enters a block only once every
++//! opposing train that took it before has left the stretch they share, and it waits for that at the
++//! last place it can stand clear (a stop, or double or one-way track short of the block,
++//! `stop_wait`). Blocks joined end to end with no such place between are entered as one.
++//!
++//! Trains a pattern names no variant for (weekend trains of a line with its own weekends, a custom
++//! timetable's) cannot take a wait of their own: they run their slot's timetable and are reserved
++//! first, as they run, and the rest keep clear of them.
++
++use std::collections::BTreeSet;
++
++use super::*;
++use crate::track::capacity::ResKind;
++use crate::track::derived::DEntry;
++
++/// The opposing (line, run) pairs among a single-track block's users, both ways round: two runs over
++/// one of its pieces in opposite directions.
++type Opp = BTreeSet<((u32, u8), (u32, u8))>;
++
++fn opposing_pairs(net: &Network, svc: &Service, r: usize) -> Opp {
++    let cap = &svc.cap;
++    let mut out = Opp::new();
++    if cap.res[r].kind != ResKind::SingleTrack {
++        return out;
++    }
++    let pieces: HashSet<u32> = cap.track_edges(net, r).into_iter().collect();
++    let mut runs: Vec<(u32, u8)> = cap.users_of(r).iter().filter(|u| u.owner).map(|u| (u.line, u.run)).collect();
++    runs.sort_unstable();
++    runs.dedup();
++    let dirs: Vec<BTreeMap<u32, u8>> = runs
++        .iter()
++        .map(|&(l, rn)| {
++            let mut m: BTreeMap<u32, u8> = BTreeMap::new();
++            if let Some(run) = svc.lines.get(l as usize).and_then(|ls| ls.runs.get(rn as usize)) {
++                for s in run.segs.iter().filter(|s| net.d_live(s.edge())) {
++                    let p = net.d_piece(s.edge());
++                    if pieces.contains(&p) {
++                        *m.entry(p).or_insert(0) |= 1 << s.dir();
++                    }
++                }
++            }
++            m
++        })
++        .collect();
++    for i in 0..runs.len() {
++        for j in 0..runs.len() {
++            if i == j {
++                continue;
++            }
++            if dirs[i].iter().any(|(p, &m)| dirs[j].get(p).is_some_and(|&o| (m & 1 != 0 && o & 2 != 0) || (m & 2 != 0 && o & 1 != 0))) {
++                out.insert((runs[i], runs[j]));
++            }
++        }
++    }
++    out
++}
++
++/// Whether resource `r` is a single-track block opposing trains meet in (`clusters` times its lines together).
++pub(super) fn single_block(net: &Network, svc: &Service, r: usize) -> bool {
++    svc.cap.res[r].kind == ResKind::SingleTrack && !opposing_pairs(net, svc, r).is_empty()
++}
++
++/// Whether a train leaving along `seg` has a track of its own there: double (or more), or one-way.
++fn own_track(net: &Network, seg: DEntry) -> bool {
++    net.d_live(seg.edge()) && (net.built_tracks(net.d_piece(seg.edge())) != 1 || net.d_directed(seg.edge()))
++}
++
++/// Where a train waits out a single-track block starting at `entry`, standing clear of it at `at` (its
++/// run's offsets; the previous block's wait at `prev_at`): `stop_wait`'s stop, else at `at`.
++fn wait_place(net: &Network, r: &Run, at: f64, entry: f64, prev_at: f64) -> f64 {
++    stop_wait(net, r, at, entry, prev_at).map_or(at, |x| x.1)
++}
++
++/// The stop (index, where it stands) a train waits out a single-track block at, standing its dwell
++/// longer as trains really wait for a crossing: one between `at` and the block (the block starts at
++/// its platform, or behind the first stop); else the last stop before, where it is within
++/// `SINGLE_TRACK_WAIT_AT_STOP_M`, past the previous block, and the track it leaves the stop on is its
++/// own (a passing loop). None: at `at` itself, short of the block.
++fn stop_wait(net: &Network, r: &Run, at: f64, entry: f64, prev_at: f64) -> Option<(usize, f64)> {
++    let leave = |j: usize| r.stop_s[j] + r.jump.get(j).copied().unwrap_or(0.0);
++    let n = r.stop_s.len();
++    let j = match (0..n).rev().find(|&j| r.stop_s[j] <= entry + 1.0) {
++        Some(j) => j,
++        None if n > 0 && entry < r.stop_s[0] => 0,
++        None => return None,
++    };
++    if r.pass.get(j).copied().unwrap_or(false) {
++        return None;
++    }
++    if r.stop_s[j] >= at - 1.0 || entry < r.stop_s[j] {
++        return Some((j, r.stop_s[j]));
++    }
++    if leave(j) > at || at - leave(j) > SINGLE_TRACK_WAIT_AT_STOP_M || leave(j) <= prev_at {
++        return None;
++    }
++    let &seg = r.stop_idx.get(j).and_then(|&k| r.segs.get(k as usize))?;
++    own_track(net, seg).then(|| (j, leave(j)))
++}
++
++/// Single-track holds fitted into the `MAX_VARS` variants a run and slot may keep, each departure's
++/// (base variant, holds in steps). Exact where the distinct pairs fit; past that the holds are
++/// clustered upward within each base variant (keeping the passing and following waits it is built
++/// on), the budget shared between the bases by where another variant saves the most added waiting.
++/// Where there are more bases than variants, the least used fall back to the slot's.
++fn cluster_holds(each: &[(u8, Vec<i64>)]) -> (Vec<(u8, Vec<i64>)>, Vec<usize>) {
++    let mut distinct: Vec<(u8, Vec<i64>)> = vec![];
++    for k in each {
++        if !distinct.contains(k) {
++            distinct.push(k.clone());
++        }
++    }
++    if distinct.len() <= MAX_VARS {
++        let which = each.iter().map(|k| distinct.iter().position(|x| x == k).unwrap()).collect();
++        return (distinct, which);
++    }
++    let mut by_base: BTreeMap<u8, Vec<usize>> = BTreeMap::new();
++    for (i, k) in each.iter().enumerate() {
++        by_base.entry(k.0).or_default().push(i);
++    }
++    if by_base.len() > MAX_VARS {
++        let mut ranked: Vec<u8> = by_base.keys().copied().collect();
++        ranked.sort_by_key(|&b| (std::cmp::Reverse(by_base[&b].len()), b));
++        let mut keep: BTreeSet<u8> = ranked.iter().take(MAX_VARS).copied().collect();
++        if by_base.contains_key(&0) && !keep.contains(&0) {
++            keep.remove(&ranked[MAX_VARS - 1]);
++            keep.insert(0);
++        }
++        let mut folded: BTreeMap<u8, Vec<usize>> = BTreeMap::new();
++        for (b, idx) in by_base {
++            folded.entry(if keep.contains(&b) { b } else { 0 }).or_default().extend(idx);
++        }
++        by_base = folded;
++    }
++    let bases: Vec<u8> = by_base.keys().copied().collect();
++    // a base's clustered holds at a share of the budget, and the waiting they add
++    type Shared = (Vec<Vec<i64>>, Vec<usize>, i64);
++    let mut cache: HashMap<(u8, usize), Shared> = HashMap::new();
++    let at_share = |cache: &mut HashMap<(u8, usize), Shared>, base: u8, share: usize| -> i64 {
++        if let Some(x) = cache.get(&(base, share)) {
++            return x.2;
++        }
++        let own: Vec<Vec<i64>> = by_base[&base].iter().map(|&i| each[i].1.clone()).collect();
++        let (reps, which) = cluster_to(&own, |_, _| true, share);
++        let added: i64 = own.iter().zip(&which).map(|(e, &k)| reps[k].iter().zip(e).map(|(r, x)| r - x).sum::<i64>()).sum();
++        cache.insert((base, share), (reps, which, added));
++        added
++    };
++    let mut alloc: Vec<usize> = vec![1; bases.len()];
++    let mut left = MAX_VARS - bases.len();
++    while left > 0 {
++        let mut best: Option<(i64, usize)> = None;
++        for (g, &base) in bases.iter().enumerate() {
++            let mut d: Vec<&Vec<i64>> = by_base[&base].iter().map(|&i| &each[i].1).collect();
++            d.sort();
++            d.dedup();
++            if alloc[g] >= d.len() {
++                continue;
++            }
++            let gain = at_share(&mut cache, base, alloc[g]) - at_share(&mut cache, base, alloc[g] + 1);
++            if best.is_none_or(|(b, _)| gain > b) {
++                best = Some((gain, g));
++            }
++        }
++        let Some((_, g)) = best else { break };
++        alloc[g] += 1;
++        left -= 1;
++    }
++    let mut reps: Vec<(u8, Vec<i64>)> = vec![];
++    let mut which = vec![0; each.len()];
++    for (g, &base) in bases.iter().enumerate() {
++        at_share(&mut cache, base, alloc[g]);
++        let (greps, gwhich, _) = cache.remove(&(base, alloc[g])).unwrap();
++        let off = reps.len();
++        reps.extend(greps.into_iter().map(|k| (base, k)));
++        for (j, &i) in by_base[&base].iter().enumerate() {
++            which[i] = off + gwhich[j];
++        }
++    }
++    (reps, which)
++}
++
++/// The single-track pass (after `fit`): per run and slot over a block opposing trains meet in, the
++/// variants with each train's own waits at the block entries in place of the slot's mean ones.
++pub(super) fn single_track_waits(net: &Network, svc: &Service, lats: &[Option<Lattice>], built: &mut Built, res: &[usize]) -> Vec<Timed> {
++    let cap = &svc.cap;
++    #[derive(Clone, Copy)]
++    struct Use {
++        block: usize,
++        at: f64,
++        occ: f64,
++        res: usize,
++    }
++    let mut opps: Vec<Opp> = vec![];
++    let mut uses: BTreeMap<(u32, u8), Vec<Use>> = BTreeMap::new();
++    // per (block, run, opposing run), when the run is on the stretch of the block the two share, from
++    // its entry: (on, off with the margin). A train on part of a block (a line turning back inside
++    // it) meets an opposing one only there
++    let mut win: HashMap<(usize, (u32, u8), (u32, u8)), (f64, f64)> = HashMap::new();
++    for &r in res {
++        let opp = opposing_pairs(net, svc, r);
++        if opp.is_empty() {
++            continue;
++        }
++        let block = opps.len();
++        let pieces: HashSet<u32> = cap.track_edges(net, r).into_iter().collect();
++        let portion = |(l, rn): (u32, u8)| -> Vec<(u32, f64, f64)> {
++            let Some(run) = svc.lines.get(l as usize).and_then(|ls| ls.runs.get(rn as usize)) else { return vec![] };
++            (0..run.segs.len())
++                .filter(|&i| net.d_live(run.segs[i].edge()) && pieces.contains(&net.d_piece(run.segs[i].edge())))
++                .map(|i| (net.d_piece(run.segs[i].edge()), run.seg_off[i], run.node_s[i + 1]))
++                .collect()
++        };
++        for &(a, b) in &opp {
++            let (pa, pb) = (portion(a), portion(b));
++            let eb: HashSet<u32> = pb.iter().map(|x| x.0).collect();
++            let sh: Vec<&(u32, f64, f64)> = pa.iter().filter(|x| eb.contains(&x.0)).collect();
++            let Some(occ) = cap.users_of(r).iter().find(|u| u.owner && (u.line, u.run) == a).map(|u| u.occ) else { continue };
++            if sh.is_empty() {
++                continue;
++            }
++            let ph = &svc.lines[a.0 as usize].runs[a.1 as usize].free.phases;
++            let t = |x: f64| profile::time_at(ph, x);
++            let entry = pa.iter().map(|x| x.1).fold(f64::INFINITY, f64::min);
++            let exit = pa.iter().map(|x| x.2).fold(f64::NEG_INFINITY, f64::max);
++            let s0 = sh.iter().map(|x| x.1).fold(f64::INFINITY, f64::min);
++            let s1 = sh.iter().map(|x| x.2).fold(f64::NEG_INFINITY, f64::max);
++            win.insert((block, a, b), ((t(s0) - t(entry)).max(0.0), (occ - (t(exit) - t(s1)).max(0.0)).max(0.0)));
++        }
++        opps.push(opp);
++        for u in cap.users_of(r).iter().filter(|u| u.owner && lats.get(u.line as usize).is_some_and(|x| x.is_some())) {
++            uses.entry((u.line, u.run)).or_default().push(Use { block, at: u.at, occ: u.occ, res: r });
++        }
++    }
++    if opps.is_empty() {
++        return vec![];
++    }
++    for v in uses.values_mut() {
++        v.sort_by(|a, b| a.at.total_cmp(&b.at));
++        v.dedup_by(|a, b| a.block == b.block);
++    }
++    // per run's use, how many uses from it on are entered as one (0 within one): a train waits only
++    // where it can stand clear of every block, so blocks joined with no such place between are
++    // entered only once all of them are clear for it
++    let group: BTreeMap<(u32, u8), Vec<usize>> = uses
++        .iter()
++        .map(|(&(line, run), us)| {
++            let ls = &svc.lines[line as usize];
++            let r = &ls.runs[run as usize];
++            let hb = ls.train_len / 2.0 + HOLD_MARGIN_M;
++            let waitable = |k: usize| -> bool {
++                let prev_at = if k > 0 { us[k - 1].at } else { f64::NEG_INFINITY };
++                let entry = us[k].at + hb;
++                if stop_wait(net, r, us[k].at, entry, prev_at).is_some() {
++                    return true;
++                }
++                let i = r.seg_off.partition_point(|&o| o <= entry - 1.0);
++                i == 0 || own_track(net, r.segs[i - 1])
++            };
++            let mut g = vec![0; us.len()];
++            let mut i = 0;
++            while i < us.len() {
++                let mut n = 1;
++                while i + n < us.len() && !waitable(i + n) {
++                    n += 1;
++                }
++                g[i] = n;
++                i += n;
++            }
++            ((line, run), g)
++        })
++        .collect();
++    // per (line, run, slot, base variant): its stop holds and holds without the mean single-track
++    // waits, and its entry to each use from its departure (as it leaves a stop the block starts at)
++    type Base = (Vec<f64>, Vec<Hold>, Vec<f64>);
++    let mut bases: HashMap<(u32, u8, usize, u8), Rc<Base>> = HashMap::new();
++    let entry_rel = |r: &Run, us: &[Use], hb: f64, p: &Profile| -> Vec<f64> {
++        us.iter()
++            .map(|u| {
++                let entry_s = u.at + hb;
++                let at_stop = (0..r.stop_s.len())
++                    .rev()
++                    .find(|&j| r.stop_s[j] <= entry_s + 1.0 && r.stop_s[j] >= u.at - 1.0 && !r.pass.get(j).copied().unwrap_or(false))
++                    .map_or(f64::NEG_INFINITY, |j| leave(p, r.stop_s[j] + r.jump.get(j).copied().unwrap_or(0.0)));
++                reach(p, entry_s).max(at_stop)
++            })
++            .collect()
++    };
++    let mut base_of = |built: &mut Built, line: u32, run: u8, lev: usize, var: u8| -> Rc<Base> {
++        bases
++            .entry((line, run, lev, var))
++            .or_insert_with(|| {
++                let ls = &svc.lines[line as usize];
++                let r = &ls.runs[run as usize];
++                let us = &uses[&(line, run)];
++                let (sh, mut h) = match var.checked_sub(1).and_then(|v| r.vars[lev].get(v as usize)) {
++                    Some(v) => (v.stop_holds.clone(), v.holds.clone()),
++                    None => (r.stop_holds[lev].clone(), r.holds[lev].clone()),
++                };
++                for u in us {
++                    let mean = cap.delay[u.res][lev];
++                    if mean > 0.0 {
++                        if let Some(i) = h.iter().position(|x| x.s == u.at && x.delay == mean && x.span == 0.0) {
++                            h.remove(i);
++                        }
++                    }
++                }
++                let p = built.prof(net, line, run as usize, r, &sh, &h);
++                let rel = entry_rel(r, us, ls.train_len / 2.0 + HOLD_MARGIN_M, &p);
++                Rc::new((sh, h, rel))
++            })
++            .clone()
++    };
++    struct Train {
++        line: u32,
++        run: u8,
++        dep: f64,
++        lev: usize,
++        place: u32,
++        base: u8,
++        next: usize,
++        acc: f64,
++        holds: Vec<f64>,
++        /// the least hold at each use, from the other scenarios (a place's hold clears every one)
++        floor: Vec<f64>,
++        rel: Rc<Base>,
++    }
++    // the days reserved, as (every line's kind of day, or None for each day's own; the local day): the
++    // weekday pattern's, and where a line's trains differ by day (its own weekends, a custom timetable
++    // picking its timetable by the day of the week) each day of a week and a holiday besides
++    let mut scenarios: Vec<(Option<usize>, i64)> = vec![(Some(WEEKDAYS), DAY_REF)];
++    if uses.keys().any(|&(l, _)| lats[l as usize].as_ref().is_some_and(|x| x.rest_on || x.tt.is_some())) {
++        scenarios.extend((DAY_REF - 2..DAY_REF + 5).map(|d| (None, d)));
++        scenarios.push((Some(WEEKEND), DAY_REF));
++    }
++    // per scenario and run, its departures (game time, slot, place) and those of its day
++    type Deps = (Vec<(f64, usize, u32)>, Vec<(f64, usize, u32)>);
++    let moves = built.moves.clone();
++    let mut deps_of: HashMap<(usize, u32, u8), Rc<Deps>> = HashMap::new();
++    let mut deps_for = |sc: usize, line: u32, run: u8| -> Rc<Deps> {
++        deps_of
++            .entry((sc, line, run))
++            .or_insert_with(|| {
++                let (row, day) = scenarios[sc];
++                let Some(lat) = lats[line as usize].as_ref() else { return Rc::new((vec![], vec![])) };
++                let lat = Lattice { cal: row.map_or(Cal::NONE, |r| Cal::all(day, r)), ..lat.clone() };
++                let mv = moves.get(line as usize).cloned().unwrap_or_default();
++                let mut buf: Vec<Dep> = vec![];
++                lattice_deps_local_moved(&lat, &mv, run as usize, day as f64 * DAY - 9.0 * 3600.0, (day + 1) as f64 * DAY + 6.0 * 3600.0, &mut buf);
++                let mut seen: HashSet<(u8, u32)> = HashSet::new();
++                let all: Vec<(f64, usize, u32)> = buf.iter().filter(|x| (x.1 as usize) < SLOTS && net.slot_worked(x.1 as usize)).map(|x| (x.0 - lat.shift, x.1 as usize, x.3)).collect();
++                let on_day = buf
++                    .iter()
++                    .filter(|x| (x.1 as usize) < SLOTS && net.slot_worked(x.1 as usize) && x.3 != NO_PLACE && x.0 >= day as f64 * DAY - 3.0 * 3600.0 && x.0 < (day + 1) as f64 * DAY)
++                    .filter(|x| seen.insert((x.1, x.3)))
++                    .map(|x| (x.0 - lat.shift, x.1 as usize, x.3))
++                    .collect();
++                Rc::new((all, on_day))
++            })
++            .clone()
++    };
++    // the most a train holds a block, per block: how far back a reservation can still overlap
++    let mut longest = vec![0.0f64; opps.len()];
++    for us in uses.values() {
++        for u in us {
++            longest[u.block] = longest[u.block].max(u.occ);
++        }
++    }
++    let order = |x: f64| {
++        let b = x.to_bits();
++        if b >> 63 == 1 { !b } else { b | 1 << 63 }
++    };
++    // per (line, run, slot, place): its base variant and holds in steps, the most any scenario needs,
++    // reserved again with those as floors until they hold still (at most four rounds)
++    type PlaceKey = (u32, u8, usize, u32);
++    let mut floors: HashMap<PlaceKey, Vec<i64>> = HashMap::new();
++    let mut merged: BTreeMap<PlaceKey, (u8, Vec<i64>)> = BTreeMap::new();
++    for _round in 0..4 {
++        merged.clear();
++        for sc in 0..scenarios.len() {
++            let mut trains: Vec<Train> = vec![];
++            // per block, (entry, occupancy, line, run) sorted by entry
++            let mut taken: Vec<Vec<(f64, f64, u32, u8)>> = vec![vec![]; opps.len()];
++            let put = |taken: &mut Vec<Vec<(f64, f64, u32, u8)>>, b: usize, x: (f64, f64, u32, u8)| {
++                let i = taken[b].partition_point(|y| y.0 <= x.0);
++                taken[b].insert(i, x);
++            };
++            for (&(line, run), us) in &uses {
++                let ls = &svc.lines[line as usize];
++                if !ls.running || lats[line as usize].is_none() {
++                    continue;
++                }
++                let r = &ls.runs[run as usize];
++                let hb = ls.train_len / 2.0 + HOLD_MARGIN_M;
++                let deps = deps_for(sc, line, run);
++                let mut fixed: HashMap<usize, Vec<f64>> = HashMap::new();
++                for &(dep, lev, place) in &deps.0 {
++                    if place == NO_PLACE {
++                        // no variant of its own: as it runs
++                        let rel = fixed.entry(lev).or_insert_with(|| entry_rel(r, us, hb, ls.prof_of(run as usize, lev, 0)));
++                        for (u, &e) in us.iter().zip(rel.iter()) {
++                            put(&mut taken, u.block, (dep + e, u.occ, line, run));
++                        }
++                        continue;
++                    }
++                    let base = r.var_at(lev, place);
++                    let rel = base_of(built, line, run, lev, base);
++                    let floor = floors.get(&(line, run, lev, place)).map_or_else(|| vec![0.0; us.len()], |h| h.iter().map(|&x| x as f64 * STEP_S).collect());
++                    trains.push(Train { line, run, dep, lev, place, base, next: 0, acc: 0.0, holds: vec![0.0; us.len()], floor, rel });
++                }
++            }
++            // reserve in entry order: repeatedly the earliest pending entry
++            let mut heap: std::collections::BinaryHeap<std::cmp::Reverse<(u64, usize)>> = trains.iter().enumerate().map(|(i, t)| std::cmp::Reverse((order(t.dep + t.rel.2[0]), i))).collect();
++            while let Some(std::cmp::Reverse((_, i))) = heap.pop() {
++                let t = &mut trains[i];
++                let us = &uses[&(t.line, t.run)];
++                let rel = &t.rel.2;
++                let first = t.next;
++                let n = group[&(t.line, t.run)][first].max(1);
++                let sched = t.dep + rel[first] + t.acc;
++                let mut actual = sched + t.floor[first];
++                let me = (t.line, t.run);
++                // wait out every opposing occupancy the entry would overlap (a group's blocks each at its
++                // entry after the first's, all clear at once); at most a day
++                while actual - sched < DAY {
++                    let mut moved = false;
++                    'uses: for k in first..first + n {
++                        let u = us[k];
++                        let e = actual + rel[k] - rel[first];
++                        let tk = &taken[u.block];
++                        let from = tk.partition_point(|y| y.0 < e - longest[u.block] - 1.0);
++                        for &(a, occ, l2, r2) in &tk[from..] {
++                            if a >= e + u.occ {
++                                break;
++                            }
++                            if !opps[u.block].contains(&(me, (l2, r2))) {
++                                continue;
++                            }
++                            let (mi, mo) = win.get(&(u.block, me, (l2, r2))).copied().unwrap_or((0.0, u.occ));
++                            let (oi, oo) = win.get(&(u.block, (l2, r2), me)).copied().unwrap_or((0.0, occ));
++                            if a + oi < e + mo && a + oo > e + mi {
++                                actual += a + oo - (e + mi);
++                                moved = true;
++                                break 'uses;
++                            }
++                        }
++                    }
++                    if !moved {
++                        break;
++                    }
++                }
++                let hold = (actual - sched).max(0.0);
++                t.holds[first] = hold;
++                t.acc += hold;
++                t.next += n;
++                let (line, run) = (t.line, t.run);
++                let next = (t.next < us.len()).then(|| order(t.dep + rel[t.next] + t.acc));
++                for k in first..first + n {
++                    let u = us[k];
++                    let e = actual + rel[k] - rel[first];
++                    put(&mut taken, u.block, (e, u.occ, line, run));
++                }
++                if let Some(o) = next {
++                    heap.push(std::cmp::Reverse((o, i)));
++                }
++            }
++            // the scenario's day: each place's hold is its train's there
++            let mut by_train: HashMap<PlaceKey, Vec<usize>> = HashMap::new();
++            for (i, t) in trains.iter().enumerate() {
++                by_train.entry((t.line, t.run, t.lev, t.place)).or_default().push(i);
++            }
++            for (&(line, run), us) in &uses {
++                let ls = &svc.lines[line as usize];
++                if !ls.running || lats[line as usize].is_none() {
++                    continue;
++                }
++                let deps = deps_for(sc, line, run);
++                for &(dep, lev, place) in &deps.1 {
++                    let key = (line, run, lev, place);
++                    let t = by_train.get(&key).and_then(|is| is.iter().map(|&i| &trains[i]).min_by(|a, b| (a.dep - dep).abs().total_cmp(&(b.dep - dep).abs())));
++                    let (base, holds) = t.map_or_else(|| (ls.runs[run as usize].var_at(lev, place), vec![0; us.len()]), |t| (t.base, t.holds.iter().map(|&h| step(h)).collect()));
++                    let e = merged.entry(key).or_insert_with(|| (base, vec![0; holds.len()]));
++                    for (a, b) in e.1.iter_mut().zip(&holds) {
++                        *a = (*a).max(*b);
++                    }
++                }
++            }
++        }
++        let now: HashMap<PlaceKey, Vec<i64>> = merged.iter().map(|(k, v)| (*k, v.1.clone())).collect();
++        if now == floors {
++            break;
++        }
++        floors = now;
++    }
++    let mut entries: BTreeMap<(u32, u8, usize), Vec<(u32, u8, Vec<i64>)>> = BTreeMap::new();
++    for ((line, run, lev, place), (base, holds)) in merged {
++        entries.entry((line, run, lev)).or_default().push((place, base, holds));
++    }
++    let mut out = vec![];
++    for ((line, run, lev), deps) in entries {
++        let ls = &svc.lines[line as usize];
++        let us = &uses[&(line, run)];
++        let r = &ls.runs[run as usize];
++        let each: Vec<(u8, Vec<i64>)> = deps.iter().map(|x| (x.1, x.2.clone())).collect();
++        let (keys, which) = cluster_holds(&each);
++        let vars = keys
++            .iter()
++            .map(|(var, holds)| {
++                let b = base_of(built, line, run, lev, *var);
++                let (sh, mut h) = (b.0.clone(), b.1.clone());
++                for (ui, (u, &w)) in us.iter().zip(holds).enumerate() {
++                    if w > 0 {
++                        let prev_at = if ui > 0 { us[ui - 1].at } else { f64::NEG_INFINITY };
++                        h.push(Hold { s: wait_place(net, r, u.at, u.at + ls.train_len / 2.0 + HOLD_MARGIN_M, prev_at), delay: w as f64 * STEP_S, span: 0.0 });
++                    }
++                }
++                h.sort_by(|x, y| x.s.total_cmp(&y.s).then(x.delay.total_cmp(&y.delay)));
++                let prof = built.prof(net, line, run as usize, r, &sh, &h);
++                Variant { stop_holds: sh, holds: h, prof }
++            })
++            .collect();
++        let mut pattern: Vec<(u32, u8)> = deps.iter().zip(&which).map(|(d, &w)| (d.0, w as u8 + 1)).collect();
++        pattern.sort_unstable();
++        out.push(Timed { line, run: run as usize, lev, vars, pattern });
++    }
++    out
++}
 diff --git a/trainworld/sim/src/track/upgrades.rs b/trainworld/sim/src/track/upgrades.rs
 index 6b5fc2b..bed111b 100644
 --- a/trainworld/sim/src/track/upgrades.rs
