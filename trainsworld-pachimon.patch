@@ -2933,15 +2933,15 @@ index e7085e0..e6627d6 100644
  
 diff --git a/trainworld/app/src/ui/inspector/StretchCrowding.tsx b/trainworld/app/src/ui/inspector/StretchCrowding.tsx
 new file mode 100644
-index 0000000..1c99725
+index 0000000..fbfe5f6
 --- /dev/null
 +++ b/trainworld/app/src/ui/inspector/StretchCrowding.tsx
-@@ -0,0 +1,121 @@
+@@ -0,0 +1,120 @@
 +// MOD (stretch crowding): the old Pachimon line panel's bars of each stretch's load, back inline in
 +// the rail line panel. One bar per stretch and direction (the way to the last stop above the stations'
 +// row, the way back below it), its height the busiest hour's riders against the rated load (full at
 +// 150%), coloured as the crowding popup (`crowdColour`). The numbers are the popup's own
-+// (`lineCrowdingDetail`, CrowdingPanel.tsx); a bar's hover says its load, a click opens the popup there.
++// (`lineCrowdingDetail`, CrowdingPanel.tsx); a bar's hover says its load.
 +
 +import { useState } from "preact/hooks";
 +import { accountVersion, capacity } from "../../game/boarding";
@@ -2956,7 +2956,7 @@ index 0000000..1c99725
 +import { t, tNumber } from "../../i18n";
 +import { useClockQuery } from "../useClockQuery";
 +import { Segmented } from "../widgets";
-+import { aggregateSeg, crowdingShown, type CrowdingDetail, type DayChoice, formatHour, hoursFor, type IntervalChoice, parseDetail, PERIOD_ICONS, type SegCell, type SingleInterval } from "./CrowdingPanel";
++import { aggregateSeg, type CrowdingDetail, type DayChoice, formatHour, hoursFor, type IntervalChoice, parseDetail, PERIOD_ICONS, type SegCell, type SingleInterval } from "./CrowdingPanel";
 +
 +/** A bar's height at this share of the rated load fills its half. */
 +const FULL_AT = 1.5;
@@ -3013,8 +3013,7 @@ index 0000000..1c99725
 +    const back = run === 1;
 +    return (
 +      <span key={k} class={"sc-bar" + (back ? " back" : "")}
-+        data-tip={tip(back ? names[k + 1] : names[k], back ? names[k] : names[k + 1], c)}
-+        onClick={() => (crowdingShown.value = { line: l.id, day, interval, stretch: k })}>
++        data-tip={tip(back ? names[k + 1] : names[k], back ? names[k] : names[k + 1], c)}>
 +        {on && <i style={{ height: `${Math.max(6, Math.min(100, (ratio / FULL_AT) * 100))}%`, background: crowdColour(ratio) }} />}
 +      </span>
 +    );
@@ -3517,10 +3516,10 @@ index 0000000..7d06d5d
 +  return parts.join("・");
 +}
 diff --git a/trainworld/app/src/ui/style-main.css b/trainworld/app/src/ui/style-main.css
-index b0eee21..a2d5e70 100644
+index b0eee21..b46161f 100644
 --- a/trainworld/app/src/ui/style-main.css
 +++ b/trainworld/app/src/ui/style-main.css
-@@ -916,3 +916,19 @@ html.no-blueprints .stn-label.plan { display: none; }
+@@ -916,3 +916,18 @@ html.no-blueprints .stn-label.plan { display: none; }
    #topbar .clock-text { justify-content: flex-start; }
  }
  
@@ -3531,10 +3530,9 @@ index b0eee21..a2d5e70 100644
 +.stretch-crowding .sc-dir { margin-top: 2px; }
 +.stretch-crowding .sc-row { display: flex; align-items: flex-end; gap: 1px; height: 44px; margin-top: 2px; }
 +.stretch-crowding .sc-row.back { align-items: flex-start; margin: 0 0 2px; }
-+.stretch-crowding .sc-bar { flex: 1; min-width: 3px; height: 100%; display: flex; align-items: flex-end; cursor: pointer; background: var(--shade); }
++.stretch-crowding .sc-bar { flex: 1; min-width: 3px; height: 100%; display: flex; align-items: flex-end; background: var(--shade); }
 +.stretch-crowding .sc-bar.back { align-items: flex-start; }
 +.stretch-crowding .sc-bar > i { display: block; width: 100%; }
-+.stretch-crowding .sc-bar:hover { outline: 1px solid var(--ink, currentColor); }
 +.stretch-crowding .sc-names { display: flex; gap: 1px; }
 +.stretch-crowding .sc-names > span { flex: 1; min-width: 3px; display: flex; flex-direction: column; align-items: center; overflow: hidden; }
 +.stretch-crowding .sc-names > span.end { flex: 0.5; }
@@ -3866,7 +3864,7 @@ index 9459607..ac977a5 100644
 +  }
 +}
 diff --git a/trainworld/app/src/workers/clockSnapshot.ts b/trainworld/app/src/workers/clockSnapshot.ts
-index 0bc8909..1d371fa 100644
+index 0bc8909..ab5d4e5 100644
 --- a/trainworld/app/src/workers/clockSnapshot.ts
 +++ b/trainworld/app/src/workers/clockSnapshot.ts
 @@ -3,7 +3,7 @@
@@ -3886,15 +3884,18 @@ index 0bc8909..1d371fa 100644
        ...(l.stopPicks?.length ? { stopPicks: stopPicksOf(l.stopPicks) } : {}),
        ...(l.exact ? { exact: true as const } : {}),
        ...(l.visits ? { visits: l.visits } : {}),
-@@ -571,6 +572,7 @@ export function toWorld(s: ClockState, keep = true, step?: RowStep | null): Worl
+@@ -571,6 +572,10 @@ export function toWorld(s: ClockState, keep = true, step?: RowStep | null): Worl
        oneWay: l.oneWay,
        limit: l.limit,
        ...(l.fareDist ? { fareDist: true as const } : {}),
 +      ...(l.tourist ? { tourist: true as const } : {}),
++      // MOD (reserved seats, seated buses): the line settings the panel and the cars read
++      ...(l.seatsOnly ? { seatsOnly: true as const } : {}),
++      ...(l.busSeats === 10 || l.busSeats === 50 ? { busSeats: l.busSeats } : {}),
        ...(l.weekend ? { weekend: l.weekend } : {}),
        ...(l.restTph ? { restTph: l.restTph } : {}),
        periods: l.periods,
-@@ -626,3 +628,16 @@ export function nextWorld(before: WorldView | null, s: ClockState, ids: { edges:
+@@ -626,3 +631,16 @@ export function nextWorld(before: WorldView | null, s: ClockState, ids: { edges:
    noteStep(before, next, ids && { edges: movedLines ? ids.edges : null, nodes: ids.nodes });
    return next;
  }
