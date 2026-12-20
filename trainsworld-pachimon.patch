@@ -998,7 +998,7 @@ index 09c435d..df5de10 100644
  }
  /** T-3028: the fare multiplier on bus lines; T-3915: on BRT lines with `brt`. */
 diff --git a/trainworld/app/src/i18n/context.json b/trainworld/app/src/i18n/context.json
-index f955e8d..96b44d3 100644
+index f955e8d..2935ebc 100644
 --- a/trainworld/app/src/i18n/context.json
 +++ b/trainworld/app/src/i18n/context.json
 @@ -2203,6 +2203,8 @@
@@ -1010,7 +1010,7 @@ index f955e8d..96b44d3 100644
    "settingsTab.green": "Settings, Theme: the green colour theme.",
    "settingsTab.language": "Settings: the language picker's name, first line of the hover on its globe icon and the select's accessible name.",
    "settingsTab.languageAi": "Settings: second line of the hover on the language picker's globe icon, so players know the translations are machine-made.",
-@@ -4086,5 +4088,109 @@
+@@ -4086,5 +4088,110 @@
    "schedulePanel.removeTrain": "Button or action in Exact schedule mode to remove the selected train.",
    "schedulePanel.leaveExactAsk": "Confirmation prompt when switching away from Exact schedule mode.",
    "schedulePanel.dropTrainChanges": "Confirm button in the prompt when leaving Exact schedule mode.",
@@ -1119,7 +1119,8 @@ index f955e8d..96b44d3 100644
 +  "busInspector.smallBus": "Bus size button: a small bus with 10 seats and no standing. Short.",
 +  "busInspector.seatsTip": "Hover on the large/small seated bus button: its seat count; riders cannot stand.",
 +  "toolNotes.oneWay": "Button on a touch screen, in the line tool's note, standing in for Shift+click: while on, the next tap on a station makes it a stop served one way only.",
-+  "toolNotes.oneWayTap": "Hint shown while the One way button is on in the line tool: what the next tap does."
++  "toolNotes.oneWayTap": "Hint shown while the One way button is on in the line tool: what the next tap does.",
++  "lineInspector.stretchCrowding": "Heading in a rail line view: bars of how full the trains are on each stretch between stations."
  }
 diff --git a/trainworld/app/src/i18n/messages/ca.json b/trainworld/app/src/i18n/messages/ca.json
 index e60542e..fd4a848 100644
@@ -1160,7 +1161,7 @@ index ea7bd64..fe0689c 100644
    "moneyTab.trains": "Züge",
    "moneyTab.tramCarTip": "Ein Straßenbahnwagen kostet {price}. Betriebskosten: {rule}. Straßenbahnlinien nutzen nur diese.",
 diff --git a/trainworld/app/src/i18n/messages/en.json b/trainworld/app/src/i18n/messages/en.json
-index ebc14a6..4eb3217 100644
+index ebc14a6..333ea2b 100644
 --- a/trainworld/app/src/i18n/messages/en.json
 +++ b/trainworld/app/src/i18n/messages/en.json
 @@ -1475,7 +1475,7 @@
@@ -1196,7 +1197,7 @@ index ebc14a6..4eb3217 100644
    "settingsTab.green": "Green",
    "settingsTab.language": "Language",
    "settingsTab.languageAi": "Non-English text is translated by AI",
-@@ -4086,5 +4088,109 @@
+@@ -4086,5 +4088,110 @@
    "changelog.area.community": "Community",
    "changelog.area.performance": "Performance",
    "changelog.area.other": "Other",
@@ -1305,7 +1306,8 @@ index ebc14a6..4eb3217 100644
 +  "busInspector.smallBus": "Small seated",
 +  "busInspector.seatsTip": "{seats} seats, no standing",
 +  "toolNotes.oneWay": "One way",
-+  "toolNotes.oneWayTap": "Tap a stop to serve it one way only (tap it again for both ways)"
++  "toolNotes.oneWayTap": "Tap a stop to serve it one way only (tap it again for both ways)",
++  "lineInspector.stretchCrowding": "Crowding by stretch"
  }
 diff --git a/trainworld/app/src/i18n/messages/es.json b/trainworld/app/src/i18n/messages/es.json
 index c09db50..6f7a4fb 100644
@@ -1365,7 +1367,7 @@ index 09dad6e..24f65b3 100644
    "moneyTab.trains": "Kereta",
    "moneyTab.tramCarTip": "Satu gerbong trem seharga {price}. Biaya operasi {rule}. Lini trem hanya memakai gerbong ini.",
 diff --git a/trainworld/app/src/i18n/messages/ja.json b/trainworld/app/src/i18n/messages/ja.json
-index 8fdbd70..781f4ca 100644
+index 8fdbd70..da7ccb2 100644
 --- a/trainworld/app/src/i18n/messages/ja.json
 +++ b/trainworld/app/src/i18n/messages/ja.json
 @@ -1451,7 +1451,7 @@
@@ -1401,7 +1403,7 @@ index 8fdbd70..781f4ca 100644
    "settingsTab.scheme2": "2色",
    "settingsTab.scheme3": "3色",
    "settingsTab.schemeColorblind": "色覚対応",
-@@ -4086,5 +4088,109 @@
+@@ -4086,5 +4088,110 @@
    "changelog.area.community": "コミュニティ",
    "changelog.area.performance": "パフォーマンス",
    "changelog.area.other": "その他",
@@ -1510,7 +1512,8 @@ index 8fdbd70..781f4ca 100644
 +  "busInspector.smallBus": "小型(座席)",
 +  "busInspector.seatsTip": "座席{seats}、立席なし",
 +  "toolNotes.oneWay": "片方向",
-+  "toolNotes.oneWayTap": "片方向だけ停まる駅をタップ（もう一度タップで両方向に戻る）"
++  "toolNotes.oneWayTap": "片方向だけ停まる駅をタップ（もう一度タップで両方向に戻る）",
++  "lineInspector.stretchCrowding": "駅間の混雑"
  }
 diff --git a/trainworld/app/src/i18n/messages/ko.json b/trainworld/app/src/i18n/messages/ko.json
 index 8eaca8f..320e199 100644
@@ -1627,7 +1630,7 @@ index 498a8c8..e06c425 100644
    "moneyTab.trains": "列車",
    "moneyTab.tramCarTip": "一節路面電車車廂要{price}。運行費用為{rule}。路面電車路線只用這種車廂。",
 diff --git a/trainworld/app/src/i18n/sources/ja.json b/trainworld/app/src/i18n/sources/ja.json
-index 61b6009..cd04bf2 100644
+index 61b6009..f8505fc 100644
 --- a/trainworld/app/src/i18n/sources/ja.json
 +++ b/trainworld/app/src/i18n/sources/ja.json
 @@ -1754,10 +1754,10 @@
@@ -1645,7 +1648,7 @@ index 61b6009..cd04bf2 100644
    "moneyTab.today": "Today",
    "moneyTab.trains": "Trains",
    "moneyTab.tramCarTip": "A tram car costs {price}. Running costs {rule}. Tram lines use only these.",
-@@ -4086,5 +4086,107 @@
+@@ -4086,5 +4086,108 @@
    "changelog.area.community": "Community",
    "changelog.area.performance": "Performance",
    "changelog.area.other": "Other",
@@ -1752,7 +1755,8 @@ index 61b6009..cd04bf2 100644
 +  "settingsTab.redRelief": "Red relief",
 +  "settingsTab.redReliefTip": "GSI red relief map, Japan only",
 +  "toolNotes.oneWay": "One way",
-+  "toolNotes.oneWayTap": "Tap a stop to serve it one way only (tap it again for both ways)"
++  "toolNotes.oneWayTap": "Tap a stop to serve it one way only (tap it again for both ways)",
++  "lineInspector.stretchCrowding": "Crowding by stretch"
  }
 diff --git a/trainworld/app/src/main.ts b/trainworld/app/src/main.ts
 index 7e1ccfd..b905f8b 100644
@@ -2663,18 +2667,80 @@ index 4046caa..e0a05f5 100644
        <div class="h">{t("stationInspector.lines")}{known && <span class="right muted small">{t("cityDetails.boardingsToday")}</span>}</div>
        <ul class="rows pick">
          {sortByLine(lines.map((l) => ({ l, b: stopIds.reduce((n, id) => n + lineBoardingsAt(day.get(l.id), id), 0) })), (x) => x.l, (x) => x.b).map(({ l, b }) => {
+diff --git a/trainworld/app/src/ui/inspector/CrowdingPanel.tsx b/trainworld/app/src/ui/inspector/CrowdingPanel.tsx
+index 675720e..e5194a0 100644
+--- a/trainworld/app/src/ui/inspector/CrowdingPanel.tsx
++++ b/trainworld/app/src/ui/inspector/CrowdingPanel.tsx
+@@ -53,7 +53,7 @@ export interface CrowdingShown {
+ 
+ export const crowdingShown = signal<CrowdingShown | null>(null);
+ 
+-interface CrowdingDetail {
++export interface CrowdingDetail {
+   runs: number;
+   stops: number;
+   rated: number;
+@@ -62,7 +62,7 @@ interface CrowdingDetail {
+   left: Float64Array[];
+ }
+ 
+-function parseDetail(d: Float64Array): CrowdingDetail | null {
++export function parseDetail(d: Float64Array): CrowdingDetail | null {
+   if (d.length < 4) return null;
+   const runs = Math.round(d[0]);
+   const stops = Math.round(d[1]);
+@@ -111,9 +111,9 @@ function parseFollow(d: Float64Array): Map<string, FollowSeg> {
+   return out;
+ }
+ 
+-const formatHour = (h: number) => `${String(((h % 24) + 24) % 24).padStart(2, "0")}:00`;
++export const formatHour = (h: number) => `${String(((h % 24) + 24) % 24).padStart(2, "0")}:00`;
+ 
+-function hoursFor(interval: SingleInterval, localHour: number): number[] {
++export function hoursFor(interval: SingleInterval, localHour: number): number[] {
+   if (interval === "current") return [localHour];
+   const p = PERIODS[interval];
+   const out: number[] = [];
+@@ -142,7 +142,7 @@ const EMPTY_GROUPS: RelatedGroup[] = [];
+ const pillWidth = (nBars: number) =>
+   nBars > ROUND_MAX ? Math.max(BUBBLE_R * 2, (nBars - 1) * PITCH + LINE + 2 * BUBBLE_R) : BUBBLE_R * 2;
+ 
+-const PERIOD_ICONS = [
++export const PERIOD_ICONS = [
+   Icon.periodMorning,
+   Icon.periodMidday,
+   Icon.periodEveningPeak,
+@@ -150,7 +150,7 @@ const PERIOD_ICONS = [
+   Icon.periodNight,
+ ] as const;
+ 
+-interface SegCell {
++export interface SegCell {
+   riders: number;
+   rated: number;
+   crush: number;
+@@ -160,7 +160,7 @@ interface SegCell {
+   hasData: boolean;
+ }
+ 
+-function aggregateSeg(
++export function aggregateSeg(
+   sources: { dayKind: number; detail: CrowdingDetail }[],
+   run: number,
+   stretch: number,
 diff --git a/trainworld/app/src/ui/inspector/LineInspector.tsx b/trainworld/app/src/ui/inspector/LineInspector.tsx
-index 47ccfe2..0dd5217 100644
+index 47ccfe2..3b632cb 100644
 --- a/trainworld/app/src/ui/inspector/LineInspector.tsx
 +++ b/trainworld/app/src/ui/inspector/LineInspector.tsx
-@@ -1,5 +1,6 @@
+@@ -1,5 +1,7 @@
  // The line inspector (SPEC 6.3, 8).
  
 +import { SeatsOnlyRow, TouristRow } from "./TouristRow";
++import { StretchCrowding } from "./StretchCrowding";
  import { LineSub } from "./ConstructButton";
  import type { ComponentChildren } from "preact";
  import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-@@ -39,6 +40,7 @@ import { RelatedStops, useTightTimes } from "./RelatedStops";
+@@ -39,6 +41,7 @@ import { RelatedStops, useTightTimes } from "./RelatedStops";
  import { RenameStops } from "./RenameStops";
  import { ROUND_MAX, TALL_MAX } from "../../game/relatedLayout";
  import { BusInspector } from "./BusInspector";
@@ -2682,7 +2748,7 @@ index 47ccfe2..0dd5217 100644
  import { locateStation } from "../locate";
  import { demandView } from "../../game/demand";
  import { useClockQuery } from "../useClockQuery";
-@@ -518,6 +520,8 @@ function TrainType({ l, st, lev }: { l: LineInput; st: LineStats; lev: number })
+@@ -518,6 +521,8 @@ function TrainType({ l, st, lev }: { l: LineInput; st: LineStats; lev: number })
          </li>
        )}
        {l.stops.length >= 2 && <AverageSpeed st={st} lev={lev} />}
@@ -2691,12 +2757,14 @@ index 47ccfe2..0dd5217 100644
      </ul>
    );
  }
-@@ -913,6 +917,8 @@ function RailLineInspector({ id }: { id: string }) {
+@@ -913,6 +918,10 @@ function RailLineInspector({ id }: { id: string }) {
        )}
  
        {st.status === "running" && <div class="line-day"><PastDay l={l} st={st} periods={periods} kind={kind} extra={<PurposeSplit scope={[{ line: l.id }]} unit={tr("lineInspector.ridersUnit")} />} /></div>}
 +      {/* MOD (live trains) */}
 +      {st.status === "running" && <LiveTrains line={l} />}
++      {/* MOD (stretch crowding): each stretch's load as bars, inline */}
++      {st.status === "running" && l.stops.length >= 2 && <StretchCrowding l={l} st={st} />}
  
        {!editingStops && stopsBlock}
        {st.status !== "broken" && l.stops.length >= 2 && <RoundTrip num={l.num} st={st} lev={lev} spots={spots} waitSpots={waitSpots} />}
@@ -2863,6 +2931,133 @@ index e7085e0..e6627d6 100644
    );
  }
  
+diff --git a/trainworld/app/src/ui/inspector/StretchCrowding.tsx b/trainworld/app/src/ui/inspector/StretchCrowding.tsx
+new file mode 100644
+index 0000000..1c99725
+--- /dev/null
++++ b/trainworld/app/src/ui/inspector/StretchCrowding.tsx
+@@ -0,0 +1,121 @@
++// MOD (stretch crowding): the old Pachimon line panel's bars of each stretch's load, back inline in
++// the rail line panel. One bar per stretch and direction (the way to the last stop above the stations'
++// row, the way back below it), its height the busiest hour's riders against the rated load (full at
++// 150%), coloured as the crowding popup (`crowdColour`). The numbers are the popup's own
++// (`lineCrowdingDetail`, CrowdingPanel.tsx); a bar's hover says its load, a click opens the popup there.
++
++import { useState } from "preact/hooks";
++import { accountVersion, capacity } from "../../game/boarding";
++import { lineSeconds } from "../../game/clock";
++import { DAY_KIND_NAME } from "../../game/days";
++import { kindIn, lineCountry } from "../../game/holidays";
++import { crowdColour } from "../../game/palette";
++import { hourSpan, periodAt, PERIODS } from "../../game/periods";
++import type { LineInput, LineStats } from "../../game/types";
++import { vehicleCars, vehicleOf } from "../../game/vehicle";
++import { stationNames, world } from "../../game/world";
++import { t, tNumber } from "../../i18n";
++import { useClockQuery } from "../useClockQuery";
++import { Segmented } from "../widgets";
++import { aggregateSeg, crowdingShown, type CrowdingDetail, type DayChoice, formatHour, hoursFor, type IntervalChoice, parseDetail, PERIOD_ICONS, type SegCell, type SingleInterval } from "./CrowdingPanel";
++
++/** A bar's height at this share of the rated load fills its half. */
++const FULL_AT = 1.5;
++
++export function StretchCrowding({ l, st }: { l: LineInput; st: LineStats }) {
++  const w = world.value;
++  const [day, setDay] = useState<DayChoice>("current");
++  const [interval, setInterval] = useState<IntervalChoice>("current");
++  const running = st.status === "running";
++  const localSec = lineSeconds(st);
++  const localHour = Math.floor((((localSec % 86400) + 86400) % 86400) / 3600);
++  const currentDayKind = kindIn(lineCountry(l.stops), Math.floor(localSec / 86400));
++  const currentPeriod = periodAt(localSec);
++  const acct = accountVersion.value;
++  const q0Day = day === "current" ? currentDayKind : day === "weekday" ? 0 : -1;
++  const d0 = useClockQuery(running && q0Day >= 0 ? { what: "lineCrowdingDetail", line: l.num, day: q0Day } : null, [l.num, w?.version, acct, q0Day, running], parseDetail);
++  const d1 = useClockQuery(running && day === "weekend" ? { what: "lineCrowdingDetail", line: l.num, day: 1 } : null, [l.num, w?.version, acct, day, running], parseDetail);
++  const d2 = useClockQuery(running && day === "weekend" ? { what: "lineCrowdingDetail", line: l.num, day: 2 } : null, [l.num, w?.version, acct, day, running], parseDetail);
++  if (!w || !running || l.stops.length < 2) return null;
++  const sources: { dayKind: number; detail: CrowdingDetail }[] = [];
++  if (d0 && q0Day >= 0) sources.push({ dayKind: q0Day, detail: d0 });
++  if (d1 && day === "weekend") sources.push({ dayKind: 1, detail: d1 });
++  if (d2 && day === "weekend") sources.push({ dayKind: 2, detail: d2 });
++
++  const names = l.stops.map((id) => stationNames(w).get(id) ?? "");
++  const n = names.length, s = n - 1;
++  const twoWay = !st.oneWay && (sources[0]?.detail.runs ?? 2) !== 1;
++  const cap = capacity(vehicleCars(st));
++  // "all" is the whole day: each bar its busiest hour, left behind summed over the day
++  const hours = interval === "all" ? Array.from({ length: 24 }, (_, h) => h) : hoursFor(interval as SingleInterval, localHour);
++  const aggInterval: SingleInterval = interval === "all" ? 0 : interval;
++  const vehicle = vehicleOf(st);
++
++  const tip = (from: string, to: string, c: SegCell): string => {
++    const out = [`${from} → ${to}`];
++    if (!c.hasData || c.riders < 0.5) {
++      out.push(t("crowdingPanel.noService", { vehicle }));
++      return out.join("\n");
++    }
++    const riders = tNumber(Math.round(c.riders)), rated = tNumber(Math.round(c.rated));
++    const pct = tNumber(c.rated > 0 ? Math.round((c.riders / c.rated) * 100) : 0);
++    if (day === "weekend") out.push(t("crowdingPanel.segLoadDayAt", { riders, rated, pct, day: DAY_KIND_NAME[c.peakDay], time: formatHour(c.peakHour) }));
++    else if (interval === "current") out.push(t("crowdingPanel.segLoad", { riders, rated, pct }));
++    else out.push(t("crowdingPanel.segLoadAt", { riders, rated, pct, time: formatHour(c.peakHour) }));
++    if (c.crush > c.rated + 0.5) out.push(t("crowdingPanel.segMaxCap", { crush: tNumber(Math.round(c.crush)) }));
++    if (c.leftBehind >= 1) out.push(t("crowdingPanel.segLeftBehind", { count: tNumber(Math.round(c.leftBehind)) }));
++    return out.join("\n");
++  };
++
++  const bar = (k: number, run: number) => {
++    const c = aggregateSeg(sources, run, k, hours, aggInterval, cap);
++    const ratio = c.rated > 0 ? c.riders / c.rated : 0;
++    const on = c.hasData && c.riders >= 0.5;
++    const back = run === 1;
++    return (
++      <span key={k} class={"sc-bar" + (back ? " back" : "")}
++        data-tip={tip(back ? names[k + 1] : names[k], back ? names[k] : names[k + 1], c)}
++        onClick={() => (crowdingShown.value = { line: l.id, day, interval, stretch: k })}>
++        {on && <i style={{ height: `${Math.max(6, Math.min(100, (ratio / FULL_AT) * 100))}%`, background: crowdColour(ratio) }} />}
++      </span>
++    );
++  };
++
++  const timeOptions: [IntervalChoice, preact.ComponentChildren][] = [
++    ["current", t("crowdingPanel.timeCurrent")],
++    ["all", t("crowdingPanel.timeAll")],
++    ...PERIODS.map((_, i) => {
++      const Ic = PERIOD_ICONS[i];
++      return [i as IntervalChoice, <Ic />] as [IntervalChoice, preact.ComponentChildren];
++    }),
++  ];
++  return (
++    <div class="stretch-crowding">
++      <div class="h">{t("lineInspector.stretchCrowding")}</div>
++      <div class="sc-picks">
++        <Segmented<DayChoice>
++          options={[["current", t("crowdingPanel.dayCurrent")], ["weekday", t("crowdingPanel.dayWeekday")], ["weekend", t("crowdingPanel.dayWeekend")]]}
++          value={day} onChange={setDay}
++          hint={(v) => day === "current" && v === (currentDayKind === 0 ? "weekday" : "weekend")} />
++        <Segmented<IntervalChoice>
++          options={timeOptions} value={interval} onChange={setInterval}
++          tips={(v) => (typeof v === "number" ? `${PERIODS[v].name}\n${hourSpan(PERIODS[v].from, PERIODS[v].to)}` : undefined)}
++          labels={(v) => (typeof v === "number" ? PERIODS[v].name : undefined)}
++          hint={(v) => interval === "current" && v === currentPeriod} />
++      </div>
++      <div class="muted small">{t("crowdingPanel.capSummary", { rated: tNumber(Math.round(cap.rated)), crush: tNumber(Math.round(cap.crush)) })}</div>
++      <div class="sc-dir muted small">{t("schedulePanel.to", { station: names[s] })}</div>
++      <div class="sc-row">{Array.from({ length: s }, (_, k) => bar(k, 0))}</div>
++      <div class="sc-names">
++        {names.map((name, k) => (
++          <span key={k} class={k === 0 || k === s ? "end" : undefined}>
++            <i />
++            <span class="small" data-tip={name}>{name}</span>
++          </span>
++        ))}
++      </div>
++      {twoWay && <div class="sc-row back">{Array.from({ length: s }, (_, k) => bar(k, 1))}</div>}
++      {twoWay && <div class="sc-dir muted small">{t("schedulePanel.to", { station: names[0] })}</div>}
++    </div>
++  );
++}
 diff --git a/trainworld/app/src/ui/inspector/TimetableEditor.tsx b/trainworld/app/src/ui/inspector/TimetableEditor.tsx
 new file mode 100644
 index 0000000..bb833fe
@@ -3321,6 +3516,30 @@ index 0000000..7d06d5d
 +  if (days & 0x80) parts.push(names[7]);
 +  return parts.join("・");
 +}
+diff --git a/trainworld/app/src/ui/style-main.css b/trainworld/app/src/ui/style-main.css
+index b0eee21..a2d5e70 100644
+--- a/trainworld/app/src/ui/style-main.css
++++ b/trainworld/app/src/ui/style-main.css
+@@ -916,3 +916,19 @@ html.no-blueprints .stn-label.plan { display: none; }
+   #topbar .clock-text { justify-content: flex-start; }
+ }
+ 
++/* MOD (stretch crowding): the line panel's bars of each stretch's load (StretchCrowding.tsx) */
++.stretch-crowding { margin-top: 10px; }
++.stretch-crowding .sc-picks { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 4px 0; }
++.stretch-crowding .sc-picks .group { flex-wrap: wrap; max-width: 100%; }
++.stretch-crowding .sc-dir { margin-top: 2px; }
++.stretch-crowding .sc-row { display: flex; align-items: flex-end; gap: 1px; height: 44px; margin-top: 2px; }
++.stretch-crowding .sc-row.back { align-items: flex-start; margin: 0 0 2px; }
++.stretch-crowding .sc-bar { flex: 1; min-width: 3px; height: 100%; display: flex; align-items: flex-end; cursor: pointer; background: var(--shade); }
++.stretch-crowding .sc-bar.back { align-items: flex-start; }
++.stretch-crowding .sc-bar > i { display: block; width: 100%; }
++.stretch-crowding .sc-bar:hover { outline: 1px solid var(--ink, currentColor); }
++.stretch-crowding .sc-names { display: flex; gap: 1px; }
++.stretch-crowding .sc-names > span { flex: 1; min-width: 3px; display: flex; flex-direction: column; align-items: center; overflow: hidden; }
++.stretch-crowding .sc-names > span.end { flex: 0.5; }
++.stretch-crowding .sc-names > span > i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; flex: none; margin: 2px 0; }
++.stretch-crowding .sc-names > span > span { writing-mode: vertical-rl; max-height: 72px; overflow: hidden; white-space: nowrap; opacity: 0.7; }
 diff --git a/trainworld/app/src/ui/style-screens.css b/trainworld/app/src/ui/style-screens.css
 index 229d267..feeef23 100644
 --- a/trainworld/app/src/ui/style-screens.css
