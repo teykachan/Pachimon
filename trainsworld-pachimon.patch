@@ -2493,7 +2493,7 @@ index 29191b4..89823f0 100644
  }
  
 diff --git a/trainworld/app/src/ui/ToolNotes.tsx b/trainworld/app/src/ui/ToolNotes.tsx
-index 1fceb0b..882cedc 100644
+index 1fceb0b..8d0df35 100644
 --- a/trainworld/app/src/ui/ToolNotes.tsx
 +++ b/trainworld/app/src/ui/ToolNotes.tsx
 @@ -1,7 +1,7 @@
@@ -2505,7 +2505,15 @@ index 1fceb0b..882cedc 100644
  import { edit, linesByNum, notice, say, stationNames, stationsById, stationsByNum, stopLabel, world } from "../game/world";
  import { choosing, startup } from "../game/loading";
  import { savesOpen } from "./SavesPanel";
-@@ -127,9 +127,12 @@ function Notice() {
+@@ -113,6 +113,7 @@ const NOTICE_MS = 7000;
+ function Notice() {
+   const n = notice.value;
+   const [, tick] = useState(0);
++  const [hintOpen, setHintOpen] = useState(false);
+   useEffect(() => {
+     if (!n) return;
+     const timer = setTimeout(() => tick((v) => v + 1), NOTICE_MS);
+@@ -127,9 +128,12 @@ function Notice() {
    // T-3118, T-4984: with the Loop or Waypoint button on, what the next tap does
    const looping = loopTap.value;
    const viaing = viaTap.value;
@@ -2518,9 +2526,16 @@ index 1fceb0b..882cedc 100644
      : tl === "ferry" && stopRowAdd.value?.mode === "ferry" ? t("ferryDraw.addPortHint")
      : rowAdd ? (rowAdd.kind === "waypoint" ? t("toolNotes.exactWaypointHint", { touch }) : t("exactStops.addStopHint"))
      : draftLine && world.value?.lineStats[draftLine.id]?.bus ? t("toolNotes.busHandHint", { touch })
-@@ -209,6 +212,9 @@ function Notice() {
+@@ -207,8 +211,15 @@ function Notice() {
+       )}
+       {editing && (
          <p class="stop-edit-head">
-           <span>{sq}{t("toolNotes.editing", { name: editing.name, stops: displayedStopCount(editing, world.value?.lineStats[editing.id]) })}</span>
+-          <span>{sq}{t("toolNotes.editing", { name: editing.name, stops: displayedStopCount(editing, world.value?.lineStats[editing.id]) })}</span>
++          {/* MOD (phone): the line's name in a span of its own, so a narrow screen can cut a long one to one line */}
++          <span class="edit-what">{sq}{(() => {
++            const [pre, post] = t("toolNotes.editing", { name: "\u0001", stops: displayedStopCount(editing, world.value?.lineStats[editing.id]) }).split("\u0001");
++            return post === undefined ? <span>{pre}</span> : <>{pre && <span>{pre}</span>}<span class="edit-name">{editing.name}</span>{post && <span>{post}</span>}</>;
++          })()}</span>
            <span class="bus-acts">
 +            {touch && !world.value?.lineStats[editing.id]?.bus && (
 +              <button class={"btn text" + (oneWaying ? " on" : "")} aria-pressed={oneWaying} onClick={() => (oneWayTap.value = !oneWaying)}>{t("toolNotes.oneWay")}</button>
@@ -2528,6 +2543,16 @@ index 1fceb0b..882cedc 100644
              {loopButton(editing.stops.length >= 2 && !world.value?.lineStats[editing.id]?.bus)}
              {viaButton(editing.stops.length >= 2 && !world.value?.lineStats[editing.id]?.bus)}
              {!world.value?.lineStats[editing.id]?.bus && !world.value?.lineStats[editing.id]?.exact && (
+@@ -218,7 +229,8 @@ function Notice() {
+           </span>
+         </p>
+       )}
+-      {hint && <p class="muted">{hint}</p>}
++      {/* MOD (phone): the hint folds to one line on a narrow screen; a tap opens it */}
++      {hint && <p class={"muted tool-hint" + (hintOpen ? " open" : "")} onClick={() => setHintOpen(!hintOpen)}>{hint}</p>}
+       {show && n.bad ? <p class="bad">{n.text}</p>
+         : ghostBad ? <p class="bad">{ghostBad}</p>
+         : show ? <p>{n.text}</p>
 diff --git a/trainworld/app/src/ui/inspector/BusInspector.tsx b/trainworld/app/src/ui/inspector/BusInspector.tsx
 index e443085..374123e 100644
 --- a/trainworld/app/src/ui/inspector/BusInspector.tsx
@@ -3296,6 +3321,26 @@ index 0000000..7d06d5d
 +  if (days & 0x80) parts.push(names[7]);
 +  return parts.join("・");
 +}
+diff --git a/trainworld/app/src/ui/style-screens.css b/trainworld/app/src/ui/style-screens.css
+index 229d267..feeef23 100644
+--- a/trainworld/app/src/ui/style-screens.css
++++ b/trainworld/app/src/ui/style-screens.css
+@@ -22,6 +22,15 @@
+   .demand-selector .purpose-filter { display: none; }
+   #tools { right: 10px; }
+   #tool-notes { width: auto; max-width: none; }
++  /* MOD (phone): stop editing keeps to two short rows, so the map stays in sight: a long line name is cut to one line,
++     the buttons go under it when both do not fit, and the hint folds to one line (a tap opens it) */
++  #tool-notes { padding: 4px 8px; }
++  #tool-notes .stop-edit-head { flex-wrap: wrap; gap: 4px 8px; }
++  #tool-notes .edit-what { display: flex; align-items: center; flex: 1 1 auto; min-width: 0; white-space: nowrap; }
++  #tool-notes .edit-what > * { flex: none; }
++  #tool-notes .edit-what > .edit-name { flex: 0 1 auto; min-width: 3em; overflow: hidden; text-overflow: ellipsis; }
++  #tool-notes .bus-acts { flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
++  #tool-notes .tool-hint:not(.open) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+   .help-panel { left: 0; width: 100%; max-height: calc(100% - 48px); border-left: 0; border-right: 0; }
+   .help-q { min-height: calc(32px / var(--ui, 1)); }
+ }
 diff --git a/trainworld/app/src/ui/style.css b/trainworld/app/src/ui/style.css
 index 5cb62c8..961725a 100644
 --- a/trainworld/app/src/ui/style.css
