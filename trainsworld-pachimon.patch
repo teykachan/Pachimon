@@ -5774,6 +5774,27 @@ index 4283e56..8e388a2 100644
      pub fn lines_on_edge(&self, e: u32) -> &[u32] {
          let i = e as usize;
          // (not `i + 1 >= len`: on wasm32 `u32::MAX + 1` wraps to 0, a dead run entry's piece)
+diff --git a/trainworld/sim/src/track/net/turn_end.rs b/trainworld/sim/src/track/net/turn_end.rs
+index 3be205d..afa3e53 100644
+--- a/trainworld/sim/src/track/net/turn_end.rs
++++ b/trainworld/sim/src/track/net/turn_end.rs
+@@ -385,13 +385,14 @@ impl Network {
+     ) -> EndTurn {
+         let e_stub = path_edge(arrive);
+         let arrival_key = Some(path_key(arrive));
+-        let is_terminal = self.station_upgrades(station) & crate::track::upgrades::TERMINAL != 0;
++        // MOD (spread ends): a turning end on two platform tracks spreads its trains across both, each train taking the
++        // platform that frees first (`terminalBays`), Terminal or not: a train finding its platform taken pulls into the
++        // other one. A platform the player picked (`set`) is kept to
+         let alt = (|| {
+             let tracks = if built_only { self.built_tracks(e_stub) } else { self.edge_tracks[e_stub as usize] };
+             if !self.edge_ok(e_stub)
+                 || tracks < 2
+                 || set
+-                || !is_terminal
+                 || !self.turns_back(arrive, depart)
+                 || path_edge(depart) != e_stub
+                 || path_key(depart) != path_key(arrive)
 diff --git a/trainworld/sim/src/track/params.rs b/trainworld/sim/src/track/params.rs
 index 3622e07..4b8febe 100644
 --- a/trainworld/sim/src/track/params.rs
@@ -7788,6 +7809,25 @@ index f461037..e91ab0e 100644
  
  /// What buying the cars the running lines need beyond `fleet` costs, US$M.
  pub(super) fn trains_to_buy(w: &TrackWorld, fleet: [u32; FLEETS]) -> f64 {
+diff --git a/trainworld/sim/src/track/wasm/passloop_tests.rs b/trainworld/sim/src/track/wasm/passloop_tests.rs
+index 21cc17a..3e1a0e5 100644
+--- a/trainworld/sim/src/track/wasm/passloop_tests.rs
++++ b/trainworld/sim/src/track/wasm/passloop_tests.rs
+@@ -428,10 +428,10 @@ fn t7007_single_track_ends_turn_by_the_owner() {
+     assert!((w_in.pts[0][0] - r0_pt.0).hypot(w_in.pts[0][1] - r0_pt.1) < 0.5, "branch way_in join gap");
+     assert!((w_out.pts.last().unwrap()[0] - r1_pt.0).hypot(w_out.pts.last().unwrap()[1] - r1_pt.1) < 0.5, "branch way_out join gap");
+ 
+-    // Turning Terminal off on the reloaded game drops back to 1 place, SPREADS_0 clear, no alt entry.
++    // MOD (spread ends): turning Terminal off on the reloaded game keeps the end spread over both platforms.
+     assert_eq!(b.set_station_upgrade(&[st[2]], upgrades::TERMINAL, false), 0, "{}", b.issues());
+     b.w.settle_owed();
+-    assert_eq!(b.w.svc.lines[l as usize].end_places(&b.w.net, l as usize)[0], 1);
+-    assert_eq!((b.line_run_rows(l)[0] as u32) & (SPREADS_0 as u32), 0);
+-    assert!(!b.terminal_alt_ends(l).iter().any(|x| x.station == st[2]));
++    assert_eq!(b.w.svc.lines[l as usize].end_places(&b.w.net, l as usize)[0], 2);
++    assert_ne!((b.line_run_rows(l)[0] as u32) & (SPREADS_0 as u32), 0);
++    assert!(b.terminal_alt_ends(l).iter().any(|x| x.station == st[2]));
+ }
 diff --git a/trainworld/sim/src/track/wasm/perdir_tests.rs b/trainworld/sim/src/track/wasm/perdir_tests.rs
 index c609c85..aad2800 100644
 --- a/trainworld/sim/src/track/wasm/perdir_tests.rs
