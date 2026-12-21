@@ -2706,6 +2706,94 @@ index 54bab40..42d6593 100644
    }
    return lineAt(R, rd);
  }`;
+diff --git a/trainworld/app/src/map/trainGuard.ts b/trainworld/app/src/map/trainGuard.ts
+index 7b0acea..e48d4da 100644
+--- a/trainworld/app/src/map/trainGuard.ts
++++ b/trainworld/app/src/map/trainGuard.ts
+@@ -35,7 +35,7 @@ import { arriveS, profileS, trainFrame, trainFrameInto } from "./networkEval";
+ import { CameraKey, type LocalCamera } from "./gl";
+ import { TRAM_MARK, carsOf, type NetworkBuffers } from "./networkTypes";
+ import { throatAt } from "./lineTails";
+-import { BAY_STRIDE, bayP } from "./terminalBays";
++import { BAY_OTHER, BAY_STRIDE, bayCode, bayGroup, bayP } from "./terminalBays";
+ 
+ /** T-2980, T-7086: the place a trip leaving an end starts from (same frame as arrival codes), -1 none. */
+ const leftFrom = (v: number) => (v < 4 ? -1 : v);
+@@ -178,6 +178,10 @@ export class TrainGuard {
+   /** T-3202, per line: its two-way single-track stretches, 4 numbers each: stretch, where it starts and
+    * ends along run 0 (m), and which way run 0 runs over it (0 or 1, by the stretch's first edge) */
+   private singleOn = new Map<number, number[]>();
++  /** MOD (spread ends): the run ends with two places (`assignBays`, a train on the other one seen there), by
++   * (line * 2 + run) * 2 + 0 at its first stop, 1 at its last: a train standing there is on its own platform, off
++   * the single track the other way, as at a passing station (`singleSpan`) */
++  private twoPlaceEnds = new Set<number>();
+   /** per profile and stretch start: the trip times it leaves its stop onto the stretch and reaches
+    * its stop past it (`singleSpan`) */
+   private singleCache = new Map<number, number>();
+@@ -644,8 +648,21 @@ export class TrainGuard {
+     this.baysFor = B;
+     this.guardedTrack.set(this.trackBase);
+     this.guardedAll.set(this.allBase);
++    this.twoPlaceEnds.clear();
+     if (!B) return true;
+     const lines = this.guardedTrack.length, cars = this.net?.lineCars;
++    // MOD (spread ends): each run end's group of places, and the groups a train stands at the other place of
++    const groupAt = new Map<number, number>(), two = new Set<number>();
++    for (let i = 0; i < f.trips.length / 2; i++) {
++      const p = f.trips[i * 2], key = (profileLine(p) * 2 + profileRun(p)) * 2;
++      for (const side of [0, 1]) {
++        const v = B[i * BAY_STRIDE + 2 * side], g = bayGroup(v);
++        if (g < 0) continue;
++        groupAt.set(key + side, g);
++        if (bayCode(v) === BAY_OTHER) two.add(g);
++      }
++    }
++    for (const [k, g] of groupAt) if (two.has(g)) this.twoPlaceEnds.add(k);
+     for (let i = 0; i < f.trips.length / 2; i++) {
+       if (B[i * BAY_STRIDE + 2] < 4) continue;
+       const l = profileLine(f.trips[i * 2]);
+@@ -1480,7 +1497,9 @@ export class TrainGuard {
+       const step = run === 0 ? 4 : -4;
+       for (let q = run === 0 ? 0 : st.length - 4; q >= 0 && q < st.length; q += step) {
+         const a = run === 0 ? st[q + 1] : L - st[q + 2], b = run === 0 ? st[q + 2] : L - st[q + 1];
+-        const [tIn, tOut] = this.singleSpan(n, p, a, b, half[c]);
++        const ends = (profileLine(p) * 2 + profileRun(p)) * 2;
++        const two = (this.twoPlaceEnds.has(ends) ? 1 : 0) | (this.twoPlaceEnds.has(ends + 1) ? 2 : 0);
++        const [tIn, tOut] = this.singleSpan(n, p, a, b, half[c], two);
+         if (base + tOut + SINGLE_AFTER_S <= uTime || tOut <= tIn) continue;
+         const clearing = base + tOut <= uTime;
+         const was = prevS[i], sIn = profileS(n, p, tIn);
+@@ -1496,7 +1515,7 @@ export class TrainGuard {
+         const qn = q + step;
+         if (on && qn >= 0 && qn < st.length) {
+           const an = run === 0 ? st[qn + 1] : L - st[qn + 2], bn = run === 0 ? st[qn + 2] : L - st[qn + 1];
+-          const [tInN] = this.singleSpan(n, p, an, bn, half[c]);
++          const [tInN] = this.singleSpan(n, p, an, bn, half[c], two);
+           if (tInN <= tOut + SINGLE_AFTER_S) continue;
+         }
+         break;
+@@ -1577,8 +1596,8 @@ export class TrainGuard {
+   /** Trip times when profile `p` leaves its stop onto the single-track stretch [a, b] along its run
+    * (or its front reaches the stretch, `CONFLICT_BEFORE_M` short, where no stop is near) and reaches
+    * its stop past it (or its back is `CONFLICT_AFTER_M` past). */
+-  private singleSpan(n: NetworkBuffers, p: number, a: number, b: number, h: number): readonly [number, number] {
+-    const key = p * 2 ** 27 + Math.round(a * 2);
++  private singleSpan(n: NetworkBuffers, p: number, a: number, b: number, h: number, two = 0): readonly [number, number] {
++    const key = (p * 2 ** 27 + Math.round(a * 2)) * 4 + two;
+     const tIn = this.singleCache.get(key * 2), tOut = this.singleCache.get(key * 2 + 1);
+     if (tIn !== undefined && tOut !== undefined) return [tIn, tOut];
+     const ph = n.phases, first = n.meta[p * 4], count = n.meta[p * 4 + 1], dur = n.meta[p * 4 + 2];
+@@ -1588,6 +1607,10 @@ export class TrainGuard {
+     // (a passing/dead-end split, not a no-passing one-track stop on single track, T-3332)
+     const splitAt = (s: number): boolean => {
+       if (!n.sampleLane) return s <= s0 + 1 || s >= sEnd - 1;
++      // MOD (spread ends): the run's first or last stop at an end with two places, its train on a platform of its own
++      // (`twoPlaceEnds`; which one the places' hold sees to, `holdForPlaces`): one standing at the far end until its next
++      // departure held the single track behind it from a train leaving the other platform the other way that long
++      if ((two & 1 && s <= s0 + 1) || (two & 2 && s >= sEnd - 1)) return true;
+       const { geo, d } = trainFrame(n, p, s);
+       return laneAt(n, geo, d) > 0.5;
+     };
 diff --git a/trainworld/app/src/ui/AccountPanel.tsx b/trainworld/app/src/ui/AccountPanel.tsx
 index c4e654d..19c04bc 100644
 --- a/trainworld/app/src/ui/AccountPanel.tsx
@@ -7510,7 +7598,7 @@ index 779c2e3..cf9e5e8 100644
 +    assert_eq!(w.svc.lines[l as usize].crush(), crush);
 +}
 diff --git a/trainworld/sim/src/track/timing.rs b/trainworld/sim/src/track/timing.rs
-index 9bcd527..50561d5 100644
+index 9bcd527..3b7bbac 100644
 --- a/trainworld/sim/src/track/timing.rs
 +++ b/trainworld/sim/src/track/timing.rs
 @@ -29,7 +29,7 @@ use super::moves::{self, Move, Moves, Pair, Train};
@@ -7531,6 +7619,15 @@ index 9bcd527..50561d5 100644
              }
          };
          self.new.insert(k, p.clone());
+@@ -134,7 +134,7 @@ struct Timed {
+ 
+ /// A line's pattern with every day around the reference day a weekday: what the variants are
+ /// worked out on.
+-fn weekday(lat: &Lattice) -> Lattice {
++pub(crate) fn weekday(lat: &Lattice) -> Lattice {
+     Lattice { cal: Cal::all(DAY_REF, WEEKDAYS), ..lat.clone() }
+ }
+ 
 @@ -146,7 +146,7 @@ struct Cluster {
      res: Vec<usize>,
  }
@@ -7594,7 +7691,53 @@ index 9bcd527..50561d5 100644
      }
      for (l, p) in std::mem::take(&mut built.pairs) {
          svc.pairs.entry(l).or_default().push(p);
-@@ -898,6 +911,11 @@ fn step(x: f64) -> i64 {
+@@ -599,7 +612,7 @@ pub fn own_ends(net: &Network, svc: &mut Service) -> Vec<u32> {
+ /// unmoved departures: a moved train fits its move into its own stand or runs the slot's timetable
+ /// (`floor`), so moving one never adds or takes a headway at the line's ends. A run and slot whose
+ /// every departure is moved (the gap pass can) has none to size it on, and stands none.
+-fn end_waits(net: &Network, svc: &Service, l: usize) -> [[f64; 2]; SLOTS] {
++pub(crate) fn end_waits(net: &Network, svc: &Service, l: usize) -> [[f64; 2]; SLOTS] {
+     let mut out = [[0.0; 2]; SLOTS];
+     if !net.slots().any(|lev| own_end_slot(net, svc, l, lev)) {
+         return out;
+@@ -621,7 +634,7 @@ fn end_waits(net: &Network, svc: &Service, l: usize) -> [[f64; 2]; SLOTS] {
+         let moved = moved_places(&lat, &mv, r);
+         for lev in net.slots().filter(|&lev| own_end_slot(net, svc, l, lev) && !ls.runs[r].pattern[lev].is_empty()) {
+             let mean = ls.trip_len(net, l as u32, r, lev);
+-            for &(d, hw, place) in deps[lev].iter().filter(|x| !moved[lev].contains(&x.2)) {
++            for &(d, _, place) in deps[lev].iter().filter(|x| !moved[lev].contains(&x.2)) {
+                 let v = ls.runs[r].var_at(lev, place);
+                 let own = ls.prof_of(r, lev, v).duration + stand;
+                 // a train whose own timetable runs no longer than the slot's mean never misses on its own waits
+@@ -634,7 +647,17 @@ fn end_waits(net: &Network, svc: &Service, l: usize) -> [[f64; 2]; SLOTS] {
+                 if nlev as usize != lev || nplace == NO_PLACE || nplace >> 16 != place >> 16 || day(nd) != day(d) {
+                     continue;
+                 }
+-                if ready - nd > END_TOL_S {
++                // MOD (end stands): the headways missed are those of the departures it takes next (the other run's, one
++                // stretch apart), not its own departure's: the day's first departure's `hw` is the night's gap before it
++                // (hours), and a train missing by a minute stood the whole night's gap, every train of the slot with it,
++                // more of them at the end than it has platforms (held short of it on the map)
++                let same = |k: usize| next.get(k).filter(|x| x.1 as usize == lev && x.3 != NO_PLACE && x.3 >> 16 == place >> 16 && day(x.0) == day(d));
++                let hw = match (same(i + 1), i.checked_sub(1).and_then(same)) {
++                    (Some(a), _) => a.0 - nd,
++                    (None, Some(b)) => nd - b.0,
++                    (None, None) => continue,
++                };
++                if ready - nd > END_TOL_S && hw > 0.0 {
+                     out[lev][r] = out[lev][r].max(((ready - nd - END_TOL_S) / hw).ceil() * hw);
+                 }
+             }
+@@ -773,7 +796,7 @@ fn install(svc: &mut Service, done: Vec<Timed>, lats: &[Option<Lattice>]) {
+ 
+ /// A run's weekday departures over the reference day (game time), per slot, with their
+ /// headways and places in the day: each place once in its slot, the day being the same every weekday.
+-fn day_deps(lat: &Lattice, mv: &[Move], r: usize) -> Vec<Vec<(f64, f64, u32)>> {
++pub(crate) fn day_deps(lat: &Lattice, mv: &[Move], r: usize) -> Vec<Vec<(f64, f64, u32)>> {
+     let mut buf: Vec<Dep> = vec![];
+     lattice_deps_local_moved(lat, mv, r, DAY_REF as f64 * DAY - 3.0 * 3600.0, (DAY_REF + 1) as f64 * DAY, &mut buf);
+     let mut seen: Vec<std::collections::HashSet<u32>> = vec![Default::default(); SLOTS];
+@@ -898,6 +921,11 @@ fn step(x: f64) -> i64 {
  /// key's timetable; a merge every departure of may is taken first, and only where none is left one
  /// that may not.
  fn cluster(each: &[Vec<i64>], ok: impl Fn(&[i64], &[usize]) -> bool) -> (Vec<Vec<i64>>, Vec<usize>) {
@@ -7606,7 +7749,7 @@ index 9bcd527..50561d5 100644
      // (key, its departures)
      let mut keys: Vec<(Vec<i64>, Vec<usize>)> = vec![];
      let mut sorted: Vec<usize> = (0..each.len()).collect();
-@@ -917,7 +935,7 @@ fn cluster(each: &[Vec<i64>], ok: impl Fn(&[i64], &[usize]) -> bool) -> (Vec<Vec
+@@ -917,7 +945,7 @@ fn cluster(each: &[Vec<i64>], ok: impl Fn(&[i64], &[usize]) -> bool) -> (Vec<Vec
          let add = |k: &(Vec<i64>, Vec<usize>)| m.iter().zip(&k.0).map(|(x, y)| (x - y) as f64).sum::<f64>() * k.1.len() as f64;
          add(a) + add(b) + if ok(&m, &a.1) && ok(&m, &b.1) { 0.0 } else { UNSAFE }
      };
@@ -7615,7 +7758,7 @@ index 9bcd527..50561d5 100644
          let mut which = vec![0; each.len()];
          for (k, key) in keys.iter().enumerate() {
              key.1.iter().for_each(|&i| which[i] = k);
-@@ -934,7 +952,7 @@ fn cluster(each: &[Vec<i64>], ok: impl Fn(&[i64], &[usize]) -> bool) -> (Vec<Vec
+@@ -934,7 +962,7 @@ fn cluster(each: &[Vec<i64>], ok: impl Fn(&[i64], &[usize]) -> bool) -> (Vec<Vec
      }
      let low = |row: &[f64]| row.iter().enumerate().fold((f64::INFINITY, 0), |b, (j, &x)| if x < b.0 { (x, j) } else { b });
      let mut near: Vec<(f64, usize)> = c.iter().map(|r| low(r)).collect();
@@ -7624,7 +7767,7 @@ index 9bcd527..50561d5 100644
          let bi = (0..keys.len()).min_by(|&a, &b| near[a].0.total_cmp(&near[b].0)).unwrap();
          let (bi, bj) = (bi.min(near[bi].1), bi.max(near[bi].1));
          let b = keys.remove(bj);
-@@ -1077,7 +1095,7 @@ fn passing_waits(net: &Network, svc: &Service, lats: &[Option<Lattice>], built:
+@@ -1077,7 +1105,7 @@ fn passing_waits(net: &Network, svc: &Service, lats: &[Option<Lattice>], built:
                          sh[*j] += w as f64 * STEP_S;
                      }
                      let prof = built.prof(net, l, r as usize, run, &sh, &run.holds[lev]);
@@ -7633,7 +7776,7 @@ index 9bcd527..50561d5 100644
                  })
                  .collect();
              out.push(Timed { line: l, run: r as usize, lev, vars, pattern: pattern_of(&deps, &which) });
-@@ -1599,7 +1617,7 @@ fn fit_variant(
+@@ -1599,7 +1627,7 @@ fn fit_variant(
              }
          }
          if over <= 0.0 || tries > cfg.max_tries || stand + d <= 0.0 {
@@ -7642,7 +7785,7 @@ index 9bcd527..50561d5 100644
          }
          let d2 = (d - over).max(0.0);
          stand = (stand - (over - (d - d2))).max(0.0);
-@@ -1626,5 +1644,8 @@ fn cluster_follow(items: &[(f64, f64, f64, f64, u8)]) -> (Vec<(f64, f64, f64, f6
+@@ -1626,5 +1654,8 @@ fn cluster_follow(items: &[(f64, f64, f64, f64, u8)]) -> (Vec<(f64, f64, f64, f6
  
  pub mod check;
  
@@ -10195,10 +10338,10 @@ index 0000000..60ba75d
 +}
 diff --git a/trainworld/sim/src/track/wasm/timetable_tests.rs b/trainworld/sim/src/track/wasm/timetable_tests.rs
 new file mode 100644
-index 0000000..28fa14d
+index 0000000..87880fd
 --- /dev/null
 +++ b/trainworld/sim/src/track/wasm/timetable_tests.rs
-@@ -0,0 +1,191 @@
+@@ -0,0 +1,235 @@
 +//! MOD (custom timetable): departures typed at one stop are the departures its trains (or buses) keep there, each
 +//! day its own timetable's.
 +
@@ -10389,6 +10532,50 @@ index 0000000..28fa14d
 +    let bytes = crate::track::save::encode(&a.w.net);
 +    let back_net = crate::track::save::decode_at(&bytes, crate::track::save::LEVEL).unwrap();
 +    assert_eq!(back_net.line_tt(b), a.w.net.line_tt(b));
++}
++
++/// MOD (end stands): the day's first train of a run missing its next departure at the far end by minutes stands
++/// one headway more there (`timing::own_ends`), as any other train. Its own departure's headway is the night's gap
++/// before it: sized on that, every train of its slot stood hours at the end, more of them than its platforms (on the
++/// map, trains held short of the terminus for as long).
++#[test]
++fn the_days_first_train_running_late_stands_a_headway_not_the_night() {
++    use crate::track::service::Variant;
++    use crate::track::timing::{day_deps, end_waits, weekday};
++    let (mut a, l, [_p, m, _q]) = setup();
++    let out: Vec<u32> = (0..10).map(|k| hm(6, 0) + k * 1800).collect();
++    let back: Vec<u32> = (0..10).map(|k| hm(6, 15) + k * 1800).collect();
++    assert_eq!(a.set_line_timetable(l, m, flat(&[(TT_WEEK | TT_HOLIDAY, out, back)])), 0, "{}", a.issues());
++    let li = l as usize;
++    let lat = weekday(&a.w.svc.lattice(&a.w.net, li).unwrap());
++    let mut tried = vec![];
++    for r in 0..2 {
++        // the run's first departure of the day
++        let deps = day_deps(&lat, &[], r);
++        let Some((lev, &(_, hw, place))) = (0..deps.len()).filter_map(|lev| deps[lev].first().map(|d| (lev, d))).min_by(|x, y| x.1 .0.total_cmp(&y.1 .0)) else { continue };
++        assert!(hw > 3.0 * 1800.0, "run {r}: the first departure's own headway {hw:.0} s is the night's gap");
++        // its train runs 20 min over the slot's timetable on its own, past the other run's next departure
++        let mean = a.w.svc.lines[li].trip_len(&a.w.net, l, r, lev);
++        let run = &mut a.w.svc.lines[li].runs[r];
++        let mut prof = run.prof[lev].clone();
++        prof.duration = mean + 1200.0;
++        run.vars[lev].push(Variant { prof, ..Default::default() });
++        let v = run.vars[lev].len() as u8;
++        let pat = &mut run.pattern[lev];
++        match pat.binary_search_by_key(&place, |x| x.0) {
++            Ok(i) => pat[i].1 = v,
++            Err(i) => pat.insert(i, (place, v)),
++        }
++        tried.push((r, lev));
++    }
++    assert_eq!(tried.len(), 2, "both runs have a first departure");
++    // timed train by train, as a line whose trains wait for each other on the way (here no track is shared)
++    let key = lat.timing_key(&a.w.svc.moves_of(li));
++    a.w.svc.lines[li].timed = Some(key);
++    let ew = end_waits(&a.w.net, &a.w.svc, li);
++    for (r, lev) in tried {
++        assert!(ew[lev][r] > 0.0 && ew[lev][r] <= 1800.0 + 1.0, "run {r}: a train 20 min late stands a headway (30 min) more, not {:.0} s", ew[lev][r]);
++    }
 +}
 diff --git a/trainworld/sim/src/track/wasm/touched.rs b/trainworld/sim/src/track/wasm/touched.rs
 index 3097b49..65c9e34 100644
