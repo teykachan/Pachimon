@@ -5334,6 +5334,13 @@ index ba05afe..c9c438b 100644
      stopRuns: [...a.line_stop_runs(id)],
      stopPicks: [...a.line_stop_picks(id)],
      exact: a.line_exact(id),
+diff --git a/trainworld/data-version.txt b/trainworld/data-version.txt
+index f679732..ceee5ae 100644
+--- a/trainworld/data-version.txt
++++ b/trainworld/data-version.txt
+@@ -1 +1 @@
+-2026-11-25
++2026-12-19
 diff --git a/trainworld/docs/track-and-service.md b/trainworld/docs/track-and-service.md
 index e3c2979..7d4ed05 100644
 --- a/trainworld/docs/track-and-service.md
