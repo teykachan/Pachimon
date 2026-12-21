@@ -6918,7 +6918,7 @@ index 8a4af24..eda9503 100644
      assert!(forty.windows(4).any(|w| w == b"LBK1") && !forty.windows(4).any(|w| w == b"LAP1"));
      for level in [40, LEVEL] {
 diff --git a/trainworld/sim/src/track/service.rs b/trainworld/sim/src/track/service.rs
-index 9888467..9038b5e 100644
+index 9888467..b82dfeb 100644
 --- a/trainworld/sim/src/track/service.rs
 +++ b/trainworld/sim/src/track/service.rs
 @@ -74,6 +74,9 @@ pub struct Run {
@@ -6931,17 +6931,20 @@ index 9888467..9038b5e 100644
      /// Stations this run does not serve, as (stop index, station). Each keeps a timetable row
      /// at the nearest available node on the path.
      pub away: Vec<(u32, u32)>,
-@@ -117,6 +120,9 @@ pub struct Variant {
+@@ -117,6 +120,12 @@ pub struct Variant {
      pub stop_holds: Vec<f64>,
      pub holds: Vec<Hold>,
      pub prof: Profile,
 +    /// MOD (other platform): the stops (a bit each) its trains stand at the joined sub platform beside, not their own
 +    /// (`timing::aside`).
 +    pub aside: u64,
++    /// MOD (detour): the single-track blocks (a bit each, `timing::detour::run_detours`' order) its trains go round by
++    /// another way rather than wait there for an opposing train.
++    pub detour: u64,
  }
  
  impl Run {
-@@ -217,6 +223,10 @@ pub struct LineSvc {
+@@ -217,6 +226,10 @@ pub struct LineSvc {
      pub runs: [Run; 2],
      pub cars: u32,
      pub train_len: f64,
@@ -6952,7 +6955,7 @@ index 9888467..9038b5e 100644
      /// Per slot: both runs with dwell, holds and their closing stands (`LineSvc::lap`);
      /// for a loop, twice the longer lap.
      pub round_trip: [f64; SLOTS],
-@@ -257,6 +267,16 @@ impl Run {
+@@ -257,6 +270,16 @@ impl Run {
      pub fn passes(&self, j: usize) -> bool {
          self.pass.get(j).copied().unwrap_or(false)
      }
@@ -6969,7 +6972,7 @@ index 9888467..9038b5e 100644
  
      /// Trains stop at stop `j` (not passed, or a run-on `end_back` serves stop 0 on the return).
      pub fn stops_at(&self, j: usize) -> bool {
-@@ -447,14 +467,19 @@ impl LineSvc {
+@@ -447,14 +470,19 @@ impl LineSvc {
          let packed = self.only.get(idx).copied().unwrap_or(0);
          if r == 0 { packed & 3 } else { (packed >> 2) & 3 }
      }
@@ -7507,7 +7510,7 @@ index 779c2e3..cf9e5e8 100644
 +    assert_eq!(w.svc.lines[l as usize].crush(), crush);
 +}
 diff --git a/trainworld/sim/src/track/timing.rs b/trainworld/sim/src/track/timing.rs
-index 9bcd527..759d591 100644
+index 9bcd527..50561d5 100644
 --- a/trainworld/sim/src/track/timing.rs
 +++ b/trainworld/sim/src/track/timing.rs
 @@ -29,7 +29,7 @@ use super::moves::{self, Move, Moves, Pair, Train};
@@ -7626,7 +7629,7 @@ index 9bcd527..759d591 100644
                      }
                      let prof = built.prof(net, l, r as usize, run, &sh, &run.holds[lev]);
 -                    Variant { stop_holds: sh, holds: run.holds[lev].clone(), prof }
-+                    Variant { stop_holds: sh, holds: run.holds[lev].clone(), prof, aside: 0 }
++                    Variant { stop_holds: sh, holds: run.holds[lev].clone(), prof, aside: 0, detour: 0 }
                  })
                  .collect();
              out.push(Timed { line: l, run: r as usize, lev, vars, pattern: pattern_of(&deps, &which) });
@@ -7635,21 +7638,22 @@ index 9bcd527..759d591 100644
          }
          if over <= 0.0 || tries > cfg.max_tries || stand + d <= 0.0 {
 -            break Variant { stop_holds: cfg.base_sh.to_vec(), holds: h, prof };
-+            break Variant { stop_holds: cfg.base_sh.to_vec(), holds: h, prof, aside: 0 };
++            break Variant { stop_holds: cfg.base_sh.to_vec(), holds: h, prof, aside: 0, detour: 0 };
          }
          let d2 = (d - over).max(0.0);
          stand = (stand - (over - (d - d2))).max(0.0);
-@@ -1626,5 +1644,7 @@ fn cluster_follow(items: &[(f64, f64, f64, f64, u8)]) -> (Vec<(f64, f64, f64, f6
+@@ -1626,5 +1644,8 @@ fn cluster_follow(items: &[(f64, f64, f64, f64, u8)]) -> (Vec<(f64, f64, f64, f6
  
  pub mod check;
  
-+mod single;
++pub(crate) mod single;
++pub(crate) mod detour;
 +mod aside;
  #[cfg(test)]
  mod tests;
 diff --git a/trainworld/sim/src/track/timing/aside.rs b/trainworld/sim/src/track/timing/aside.rs
 new file mode 100644
-index 0000000..93fda55
+index 0000000..f5e98c8
 --- /dev/null
 +++ b/trainworld/sim/src/track/timing/aside.rs
 @@ -0,0 +1,143 @@
@@ -7779,7 +7783,7 @@ index 0000000..93fda55
 +                        continue;
 +                    }
 +                    let mut x = if v == 0 {
-+                        Variant { stop_holds: run.stop_holds[lev].clone(), holds: run.holds[lev].clone(), prof: run.prof[lev].clone(), aside: 0 }
++                        Variant { stop_holds: run.stop_holds[lev].clone(), holds: run.holds[lev].clone(), prof: run.prof[lev].clone(), aside: 0, detour: 0 }
 +                    } else {
 +                        vars[v as usize - 1].clone()
 +                    };
@@ -7796,12 +7800,245 @@ index 0000000..93fda55
 +    }
 +    out
 +}
+diff --git a/trainworld/sim/src/track/timing/detour.rs b/trainworld/sim/src/track/timing/detour.rs
+new file mode 100644
+index 0000000..a011e3a
+--- /dev/null
++++ b/trainworld/sim/src/track/timing/detour.rs
+@@ -0,0 +1,227 @@
++//! MOD (detour): another way round a single-track block opposing trains meet in, from the run's own path before the
++//! block back onto it past the block, using none of the block's track. A train that would stand waiting at the block
++//! for an opposing train longer than the way round takes it instead (`single::single_track_waits`, `Variant::detour`):
++//! its timetable runs the extra length as slower running over the way, and the drawing sends it along the way
++//! (`wasm/midalt.rs`). The ways are a pure function of the network and the service, so both sides find the same ones.
++
++use std::collections::{BinaryHeap, HashMap, HashSet};
++
++use crate::track::net::{Network, PathEntry};
++use crate::track::service::{Run, Service};
++
++/// How far before the block a train may leave its run, and past it join it again (m), past its stops neither.
++const LEAVE_MAX_M: f64 = 4000.0;
++/// How much longer than its own the way round may be (m).
++pub(crate) const EXTRA_MAX_M: f64 = 8000.0;
++/// States the search looks at, at most, per block.
++const SEARCH_MAX: usize = 20000;
++/// At most this many ways round per run (a bit each in `Variant::detour`).
++pub(crate) const DETOURS_MAX: usize = 64;
++
++/// A run's way round one single-track block.
++#[derive(Clone, Debug)]
++pub(crate) struct Detour {
++    /// The block (capacity resource).
++    pub res: usize,
++    /// Where it leaves its run and joins it again, m along the run.
++    pub s0: f64,
++    pub s1: f64,
++    pub path: Vec<PathEntry>,
++    /// The way's length (m).
++    pub len: f64,
++}
++
++impl Detour {
++    /// How much longer the way round is than the run between `s0` and `s1` (m).
++    pub fn extra(&self) -> f64 {
++        self.len - (self.s1 - self.s0)
++    }
++}
++
++/// Run `rn` of line `l`'s ways round the single-track blocks it holds, in the order it reaches them (the bits of
++/// `Variant::detour`); a block it has no way round has no entry.
++pub(crate) fn run_detours(net: &Network, svc: &Service, l: u32, rn: u8) -> Vec<Detour> {
++    let cap = &svc.cap;
++    let Some(ls) = svc.lines.get(l as usize).filter(|ls| ls.ok && !ls.is_bus()) else { return vec![] };
++    let Some(run) = ls.runs.get(rn as usize) else { return vec![] };
++    let mut blocks: Vec<(f64, usize)> = vec![];
++    // the single track other trains run both ways on: no way round uses it (it would meet them there)
++    let mut busy: HashSet<u32> = HashSet::new();
++    for r in 0..cap.res.len() {
++        if !super::single::single_block(net, svc, r) {
++            continue;
++        }
++        busy.extend(cap.track_edges(net, r));
++        if cap.users_of(r).iter().any(|u| u.owner && u.line == l && u.run == rn) {
++            let at = cap.users_of(r).iter().filter(|u| u.owner && u.line == l && u.run == rn).map(|u| u.at).fold(f64::INFINITY, f64::min);
++            blocks.push((at, r));
++        }
++    }
++    if blocks.is_empty() {
++        return vec![];
++    }
++    blocks.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
++    let path = run.piece_path(net);
++    if path.len() != run.segs.len() {
++        return vec![];
++    }
++    // every piece's directions other trains run it (1: a to b, 2: b to a): a way round takes track that runs both ways
++    // only where no other train runs it the other way
++    let mut ways: HashMap<u32, u8> = HashMap::new();
++    for (ol, ols) in svc.lines.iter().enumerate() {
++        if !ols.ok || ols.is_bus() {
++            continue;
++        }
++        for (orn, orun) in ols.runs.iter().enumerate().take(ols.live_runs()) {
++            if (ol as u32, orn as u8) == (l, rn) {
++                continue;
++            }
++            for &x in &orun.segs {
++                *ways.entry(net.d_piece(x.edge())).or_default() |= 1 << crate::track::net::path_dir(net.d_path_entry(x));
++            }
++        }
++    }
++    let mut out = vec![];
++    for (_, r) in blocks {
++        if out.len() >= DETOURS_MAX {
++            break;
++        }
++        let pieces: HashSet<u32> = cap.track_edges(net, r).into_iter().collect();
++        if let Some(d) = around(net, run, &path, &pieces, &busy, &ways, r) {
++            out.push(d);
++        }
++    }
++    out
++}
++
++/// The shortest way off `run` (its piece path `path`) before the block on `pieces` and back onto it past the block,
++/// clear of its stops, of the block and of the single track other trains use both ways (`busy`); on track that runs one
++/// way, only that way, and on track that runs both, only where no other train runs it the other way (`ways`).
++fn around(net: &Network, run: &Run, path: &[PathEntry], pieces: &HashSet<u32>, busy: &HashSet<u32>, ways: &HashMap<u32, u8>, res: usize) -> Option<Detour> {
++    let on: Vec<usize> = (0..run.segs.len()).filter(|&i| net.d_live(run.segs[i].edge()) && pieces.contains(&net.d_piece(run.segs[i].edge()))).collect();
++    let (&first, &last) = (on.first()?, on.last()?);
++    // the run's stops (node indices) it stands at, before and past the block
++    let stand: Vec<usize> = (0..run.stop_idx.len()).filter(|&j| !run.passes(j)).map(|j| run.stop_idx[j] as usize).collect();
++    let before = stand.iter().copied().filter(|&k| k <= first).max().unwrap_or(0);
++    let past = stand.iter().copied().filter(|&k| k > last).min().unwrap_or(path.len());
++    let piece_of = |q: PathEntry| net.entry_d(q).map(|d| net.d_piece(d));
++    let way_ok = |q: PathEntry| {
++        let dir = crate::track::net::path_dir(q);
++        let Some(t) = net.entry_track(q) else { return true };
++        let way = net.track(t).way;
++        let mine = if dir == 0 { crate::track::compile::WAY_AB } else { crate::track::compile::WAY_BA };
++        // its way only; and on track both ways, none running it against
++        way & mine != 0 && (way != crate::track::compile::WAY_AB | crate::track::compile::WAY_BA || piece_of(q).is_none_or(|p| ways.get(&p).is_none_or(|&w| w >> (1 - dir) & 1 == 0)))
++    };
++    // where past the block an entry joins the run again (at the next stop's node at the latest, the train standing
++    // there off the way round); at the line's far end, arriving at its last node
++    let mut rejoin: HashMap<PathEntry, usize> = HashMap::new();
++    for i in (last + 1)..=past.min(path.len().saturating_sub(1)) {
++        if run.node_s[i] - run.node_s[last + 1] > LEAVE_MAX_M {
++            break;
++        }
++        rejoin.entry(path[i]).or_insert(i);
++    }
++    let end_node = (past >= path.len()).then(|| run.nodes[path.len()]);
++    if rejoin.is_empty() && end_node.is_none() {
++        return None;
++    }
++    #[derive(PartialEq)]
++    struct Q(f64, usize);
++    impl Eq for Q {}
++    impl PartialOrd for Q {
++        fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> {
++            Some(self.cmp(o))
++        }
++    }
++    impl Ord for Q {
++        fn cmp(&self, o: &Self) -> std::cmp::Ordering {
++            o.0.total_cmp(&self.0).then(o.1.cmp(&self.1))
++        }
++    }
++    struct Label {
++        e: PathEntry,
++        prev: Option<usize>,
++        left: usize,
++        way: f64,
++    }
++    let mut labels: Vec<Label> = vec![];
++    let mut best: HashMap<PathEntry, f64> = HashMap::new();
++    let mut heap = BinaryHeap::new();
++    // (from the last stop's node at the earliest: a train leaving its stop the other way; at the line's start, on the
++    // far side of its first station)
++    for i in before..=first {
++        if run.node_s[first] - run.node_s[i] > LEAVE_MAX_M {
++            continue;
++        }
++        let from = if i == 0 { net.reverse_entry(path[0]) } else { path[i - 1] };
++        for (q, _) in net.moves_from(from) {
++            if q == path[i] || net.entry_d(q).is_none() || piece_of(q).is_some_and(|p| pieces.contains(&p) || busy.contains(&p)) || !way_ok(q) {
++                continue;
++            }
++            let len = net.entry_len(q);
++            let cost = run.node_s[i] + len;
++            if best.get(&q).is_some_and(|&c| c <= cost) {
++                continue;
++            }
++            best.insert(q, cost);
++            labels.push(Label { e: q, prev: None, left: i, way: len });
++            heap.push(Q(cost, labels.len() - 1));
++        }
++    }
++    let end_s = run.node_s[last + 1];
++    let mut found: Option<(f64, usize, usize)> = None;
++    let mut seen = 0;
++    while let Some(Q(cost, at)) = heap.pop() {
++        seen += 1;
++        if seen > SEARCH_MAX {
++            break;
++        }
++        let e = labels[at].e;
++        if best.get(&e).is_some_and(|&c| c < cost) {
++            continue;
++        }
++        if end_node.is_some_and(|n| net.path_nodes(e).1 == n) {
++            let extra = cost - run.node_s[path.len()];
++            if extra <= EXTRA_MAX_M && found.is_none_or(|f| extra < f.0) {
++                found = Some((extra, at, path.len()));
++            }
++            continue;
++        }
++        // (a way joining at `i` costs at least `cost - node_s[i]`, and `i` is at most LEAVE_MAX_M past the block)
++        if found.is_some_and(|f| cost - end_s - LEAVE_MAX_M > f.0) || cost - end_s > EXTRA_MAX_M + LEAVE_MAX_M {
++            break;
++        }
++        for (q, _) in net.moves_from(e) {
++            if let Some(&i) = rejoin.get(&q) {
++                let extra = cost - run.node_s[i];
++                if extra <= EXTRA_MAX_M && found.is_none_or(|f| extra < f.0) {
++                    found = Some((extra, at, i));
++                }
++                continue;
++            }
++            if net.entry_d(q).is_none() || piece_of(q).is_some_and(|p| pieces.contains(&p) || busy.contains(&p)) || !way_ok(q) {
++                continue;
++            }
++            let len = net.entry_len(q);
++            let ncost = cost + len;
++            if best.get(&q).is_some_and(|&c| c <= ncost) {
++                continue;
++            }
++            best.insert(q, ncost);
++            labels.push(Label { e: q, prev: Some(at), left: labels[at].left, way: labels[at].way + len });
++            heap.push(Q(ncost, labels.len() - 1));
++        }
++    }
++    let (_, last_label, i1) = found?;
++    let mut entries = vec![];
++    let mut cur = Some(last_label);
++    while let Some(c) = cur {
++        entries.push(labels[c].e);
++        cur = labels[c].prev;
++    }
++    entries.reverse();
++    let i0 = labels[last_label].left;
++    let (s0, s1, len) = (run.node_s[i0], run.node_s[i1], labels[last_label].way);
++    (s1 > s0 && len > 0.0).then(|| Detour { res, s0, s1, path: entries, len })
++}
 diff --git a/trainworld/sim/src/track/timing/single.rs b/trainworld/sim/src/track/timing/single.rs
 new file mode 100644
-index 0000000..803792d
+index 0000000..4f5aa57
 --- /dev/null
 +++ b/trainworld/sim/src/track/timing/single.rs
-@@ -0,0 +1,531 @@
+@@ -0,0 +1,554 @@
 +//! MOD (single track): each train its own wait at a single-track block, so two trains never meet on
 +//! track with no passing place. The capacity pass gives every train of a run in a slot the same mean
 +//! wait at a single-track block's entry (`SINGLE_TRACK_MARGIN_S` over the opposing occupancy), which
@@ -7821,6 +8058,9 @@ index 0000000..803792d
 +use super::*;
 +use crate::track::capacity::ResKind;
 +use crate::track::derived::DEntry;
++
++/// MOD (detour): a train goes round a block by another way only where that saves at least this much on the wait (s).
++const DETOUR_MARGIN_S: f64 = 30.0;
 +
 +/// The opposing (line, run) pairs among a single-track block's users, both ways round: two runs over
 +/// one of its pieces in opposite directions.
@@ -7865,7 +8105,7 @@ index 0000000..803792d
 +}
 +
 +/// Whether resource `r` is a single-track block opposing trains meet in (`clusters` times its lines together).
-+pub(super) fn single_block(net: &Network, svc: &Service, r: usize) -> bool {
++pub(crate) fn single_block(net: &Network, svc: &Service, r: usize) -> bool {
 +    svc.cap.res[r].kind == ResKind::SingleTrack && !opposing_pairs(net, svc, r).is_empty()
 +}
 +
@@ -8305,10 +8545,13 @@ index 0000000..803792d
 +        entries.entry((line, run, lev)).or_default().push((place, base, holds));
 +    }
 +    let mut out = vec![];
++    // MOD (detour): each run's ways round its blocks
++    let mut dets: HashMap<(u32, u8), Rc<Vec<super::detour::Detour>>> = HashMap::new();
 +    for ((line, run, lev), deps) in entries {
 +        let ls = &svc.lines[line as usize];
 +        let us = &uses[&(line, run)];
 +        let r = &ls.runs[run as usize];
++        let ds = dets.entry((line, run)).or_insert_with(|| Rc::new(super::detour::run_detours(net, svc, line, run))).clone();
 +        let each: Vec<(u8, Vec<i64>)> = deps.iter().map(|x| (x.1, x.2.clone())).collect();
 +        let (keys, which) = cluster_holds(&each);
 +        let vars = keys
@@ -8316,15 +8559,32 @@ index 0000000..803792d
 +            .map(|(var, holds)| {
 +                let b = base_of(built, line, run, lev, *var);
 +                let (sh, mut h) = (b.0.clone(), b.1.clone());
++                let mut detour = 0u64;
 +                for (ui, (u, &w)) in us.iter().zip(holds).enumerate() {
 +                    if w > 0 {
++                        // MOD (detour): round the block by another way where that is quicker than the wait, the extra
++                        // length run as slower running over the way
++                        if let Some((k, d)) = ds.iter().enumerate().find(|(_, d)| d.res == u.res) {
++                            let ph = &r.free.phases;
++                            let dt = (profile::time_at(ph, d.s1) - profile::time_at(ph, d.s0)).max(1.0);
++                            let extra = d.extra().max(0.0) * dt / (d.s1 - d.s0);
++                            if extra + DETOUR_MARGIN_S < w as f64 * STEP_S {
++                                detour |= 1 << k;
++                                if extra > 0.5 {
++                                    // (a stop on the way: the extra stood at its start instead)
++                                    let at_stop = r.stop_s.iter().any(|&x| x > d.s0 + 1.0 && x < d.s1 - 1.0);
++                                    h.push(Hold { s: d.s0, delay: extra, span: if at_stop { 0.0 } else { d.s1 - d.s0 } });
++                                }
++                                continue;
++                            }
++                        }
 +                        let prev_at = if ui > 0 { us[ui - 1].at } else { f64::NEG_INFINITY };
 +                        h.push(Hold { s: wait_place(net, r, u.at, u.at + ls.train_len / 2.0 + HOLD_MARGIN_M, prev_at), delay: w as f64 * STEP_S, span: 0.0 });
 +                    }
 +                }
 +                h.sort_by(|x, y| x.s.total_cmp(&y.s).then(x.delay.total_cmp(&y.delay)));
 +                let prof = built.prof(net, line, run as usize, r, &sh, &h);
-+                Variant { stop_holds: sh, holds: h, prof, aside: 0 }
++                Variant { stop_holds: sh, holds: h, prof, aside: 0, detour }
 +            })
 +            .collect();
 +        let mut pattern: Vec<(u32, u8)> = deps.iter().zip(&which).map(|(d, &w)| (d.0, w as u8 + 1)).collect();
@@ -8668,10 +8928,10 @@ index 2e6b2ac..a857790 100644
      let prepared;
 diff --git a/trainworld/sim/src/track/wasm/midalt.rs b/trainworld/sim/src/track/wasm/midalt.rs
 new file mode 100644
-index 0000000..a6d46ad
+index 0000000..f9fe1ea
 --- /dev/null
 +++ b/trainworld/sim/src/track/wasm/midalt.rs
-@@ -0,0 +1,329 @@
+@@ -0,0 +1,372 @@
 +//! MOD (other platform): where a train of a run may stand at another platform than its own at a stop on the way, so a
 +//! faster train runs by on its own platform track, or a train standing there keeps it: the joined sub platform beside
 +//! the station (`Network::sub_of`), or another platform track at the station that runs the run's way only. The train
@@ -8680,6 +8940,10 @@ index 0000000..a6d46ad
 +//! (`MidAlt::takes`): at a sub platform the trains `timing::aside` stands there (one arriving while its own platform is
 +//! held, or one a faster train runs by), elsewhere a train with a long stand (`ALT_HOLD_S`, a wait for an overtake or for
 +//! the platform). The timetable lets trains by at such stops (`overtake::passing_at`).
++//!
++//! MOD (detour): the ways round single-track blocks (`timing::detour`) are sent the same way, taken by the timetable
++//! variants that go round (`Variant::detour`), a train drawn evenly along the way between where it leaves its run and
++//! where it joins it again.
 +
 +use std::collections::{BinaryHeap, HashMap, HashSet};
 +
@@ -8713,6 +8977,9 @@ index 0000000..a6d46ad
 +    pub s1: f64,
 +    /// Its way from leaving to joining.
 +    pub path: Vec<PathEntry>,
++    /// Where on the run (m) the train is at `at` along the way: the stand at the stop (a way round a block, its
++    /// middle).
++    pub mid: f64,
 +    /// How far along `path` it stands (its middle), and the way's length (m).
 +    pub at: f64,
 +    pub len: f64,
@@ -8756,6 +9023,42 @@ index 0000000..a6d46ad
 +/// The other platforms of line `l`'s runs (`MidAlt`), where its own platform track at a stop is one other lines' trains
 +/// use too.
 +pub(super) fn mid_alts(net: &Network, svc: &crate::track::service::Service, l: u32) -> Vec<MidAlt> {
++    let mut out = stop_alts(net, svc, l);
++    out.extend(detour_alts(net, svc, l));
++    out
++}
++
++/// MOD (detour): line `l`'s ways round single-track blocks its timetables take (`timing::detour`), as `MidAlt`s mapped
++/// evenly along the run between where they leave and join it.
++fn detour_alts(net: &Network, svc: &crate::track::service::Service, l: u32) -> Vec<MidAlt> {
++    let Some(ls) = svc.lines.get(l as usize).filter(|ls| ls.ok && !ls.is_bus()) else { return vec![] };
++    let mut out = vec![];
++    for (r, run) in ls.runs.iter().enumerate().take(ls.live_runs()) {
++        if !run.vars.iter().flatten().any(|v| v.detour != 0) {
++            continue;
++        }
++        for (k, d) in crate::track::timing::detour::run_detours(net, svc, l, r as u8).into_iter().enumerate() {
++            let mut takes = [0u32; WORDS];
++            for lev in 0..SLOTS {
++                for v in 1..=run.vars[lev].len().min(VARS - 1) {
++                    if run.vars[lev][v - 1].detour >> k & 1 == 1 {
++                        let i = lev * VARS + v;
++                        takes[i / WORD_BITS] |= 1 << (i % WORD_BITS);
++                    }
++                }
++            }
++            if takes.iter().all(|&x| x == 0) {
++                continue;
++            }
++            let mid = (d.s0 + d.s1) / 2.0;
++            out.push(MidAlt { run: r as u8, stop: usize::MAX, s0: d.s0, s1: d.s1, mid, at: d.len / 2.0, len: d.len, path: d.path, takes });
++        }
++    }
++    out
++}
++
++/// The other platforms of line `l`'s runs at its stops.
++fn stop_alts(net: &Network, svc: &crate::track::service::Service, l: u32) -> Vec<MidAlt> {
 +    let Some(ls) = svc.lines.get(l as usize).filter(|ls| ls.ok && !ls.is_bus()) else { return vec![] };
 +    // the stops that have another platform at all
 +    let mut cands: Vec<(usize, usize, u32)> = vec![];
@@ -8950,7 +9253,7 @@ index 0000000..a6d46ad
 +        return None;
 +    }
 +    let _ = path_edge;
-+    Some(MidAlt { run: 0, stop: j, s0, s1, path: entries, at, len, takes: [0; WORDS] })
++    Some(MidAlt { run: 0, stop: j, s0, s1, path: entries, mid: run.stop_s[j], at, len, takes: [0; WORDS] })
 +}
 +
 +/// `MidAlt`'s way as points spaced evenly along the run's own distance (`step` m at most): from `s0` to the stand point
@@ -9003,10 +9306,10 @@ index 0000000..a6d46ad
 +mod tests;
 diff --git a/trainworld/sim/src/track/wasm/midalt/tests.rs b/trainworld/sim/src/track/wasm/midalt/tests.rs
 new file mode 100644
-index 0000000..0254642
+index 0000000..d4d0d13
 --- /dev/null
 +++ b/trainworld/sim/src/track/wasm/midalt/tests.rs
-@@ -0,0 +1,65 @@
+@@ -0,0 +1,110 @@
 +//! MOD (other platform): the way to a joined sub platform, and the trains that take it.
 +
 +use super::*;
@@ -9048,7 +9351,7 @@ index 0000000..0254642
 +    assert!(alts.iter().all(|m| m.takes.iter().all(|&x| x == 0)), "none taken");
 +    // a variant of each run standing aside at Mid (stop 1)
 +    for run in a.w.svc.lines[l as usize].runs.iter_mut().take(2) {
-+        let v = Variant { stop_holds: run.stop_holds[0].clone(), holds: run.holds[0].clone(), prof: run.prof[0].clone(), aside: 1 << 1 };
++        let v = Variant { stop_holds: run.stop_holds[0].clone(), holds: run.holds[0].clone(), prof: run.prof[0].clone(), aside: 1 << 1, detour: 0 };
 +        run.vars[0].push(v);
 +    }
 +    let (net, svc) = (&a.w.net, &a.w.svc);
@@ -9060,7 +9363,7 @@ index 0000000..0254642
 +        let bit = |i: usize| m.takes[i / WORD_BITS] >> (i % WORD_BITS) & 1 == 1;
 +        assert!(bit(v), "run {}: the variant standing aside takes it", m.run);
 +        assert!((0..SLOTS * VARS).filter(|&i| i != v).all(|i| !bit(i)), "run {}: no other", m.run);
-+        let pts = alt_points(net, &m, run.stop_s[m.stop], 4.0);
++        let pts = alt_points(net, &m, m.mid, 4.0);
 +        let n = pts.len() / 2;
 +        let at = |s: f64| {
 +            let i = (((s - m.s0) / (m.s1 - m.s0)) * (n - 1) as f64).round() as usize;
@@ -9070,6 +9373,51 @@ index 0000000..0254642
 +        assert!((x - sx).abs() < 30.0 && (y - sy).abs() < 10.0, "run {}: stands at Side ({sx}, {sy}): ({x}, {y})", m.run);
 +        let ((x0, y0), (x1, y1)) = (at(m.s0), at(m.s1));
 +        assert!(y0.abs() < 10.0 && y1.abs() < 10.0, "run {}: off the main line and back: ({x0}, {y0}) ({x1}, {y1})", m.run);
++    }
++}
++
++/// MOD (detour): a 10 km single A - B, and a single way round from B by C back to A, about 5.6 km longer (A and B
++/// stations). Line L runs A to B every 10 minutes each way, so its trains meet on A - B: those that would wait for an
++/// opposing one longer than the way round takes go round instead (`timing::detour`), and are drawn so.
++#[test]
++fn a_train_goes_round_rather_than_wait_for_an_opposing_one() {
++    use crate::track::tests::{headway_line, node, single, station, world};
++    let mut w = world();
++    let a = node(&mut w, 0.0, 0.0, 0);
++    let b = node(&mut w, 10_000.0, 0.0, 0);
++    let c = node(&mut w, 5000.0, 1200.0, 0);
++    single(&mut w, a, b, &[], 0).unwrap();
++    single(&mut w, b, c, &[(10_800.0, 0.0), (10_800.0, 1200.0)], 0).unwrap();
++    single(&mut w, c, a, &[(-800.0, 1200.0), (-800.0, 0.0)], 0).unwrap();
++    for n in [a, b] {
++        station(&mut w, n, 200);
++    }
++    let l = headway_line(&mut w, &[a, b], [6.0, 6.0, 0.0]);
++    let api = TrackApi::of_world(w);
++    let (net, svc) = (&api.w.net, &api.w.svc);
++    let line = &svc.lines[l as usize];
++    let dets: Vec<_> = (0..2).map(|r| crate::track::timing::detour::run_detours(net, svc, l, r)).collect();
++    for (i, run) in line.runs.iter().take(2).enumerate() {
++        eprintln!("run {i} holds {:?}", run.vars.iter().map(|vs| vs.iter().map(|v| (v.detour, v.holds.iter().map(|h| (h.s as i64, h.delay as i64, h.span as i64)).collect::<Vec<_>>())).collect::<Vec<_>>()).collect::<Vec<_>>());
++    }
++    let round = line.runs.iter().flat_map(|r| r.vars.iter().flatten()).filter(|v| v.detour != 0).count();
++    eprintln!("ways round {:?}; variants going round {round}", dets.iter().map(|d| d.iter().map(|x| (x.s0 as i64, x.s1 as i64, x.extra() as i64)).collect::<Vec<_>>()).collect::<Vec<_>>());
++    assert!(dets.iter().all(|d| d.len() == 1 && d[0].extra() > 3000.0 && d[0].extra() < 8000.0), "a way round each way, longer than the single");
++    assert!(round > 0, "some trains go round");
++    // a train going round waits no longer than the way round takes, where it went round
++    for run in line.runs.iter().take(2) {
++        for v in run.vars.iter().flatten().filter(|v| v.detour != 0) {
++            assert!(v.holds.iter().all(|h| h.delay < 600.0), "holds {:?}", v.holds);
++        }
++    }
++    let alts: Vec<MidAlt> = mid_alts(net, svc, l).into_iter().filter(|m| m.stop == usize::MAX).collect();
++    assert!(!alts.is_empty(), "the ways round are drawn");
++    for m in &alts {
++        assert!(m.takes.iter().any(|&x| x != 0));
++        let pts = alt_points(net, m, m.mid, 4.0);
++        let n = pts.len() / 2;
++        let (mx, my) = (pts[(n / 2) * 2], pts[(n / 2) * 2 + 1]);
++        assert!(my.abs() > 800.0, "run {}: the middle of the way round is by C: ({mx}, {my})", m.run);
 +    }
 +}
 diff --git a/trainworld/sim/src/track/wasm/money.rs b/trainworld/sim/src/track/wasm/money.rs
@@ -9343,24 +9691,25 @@ index 0000000..169b2c1
 +    assert!((b.stop_times(l, 0, 0)[1] - t).abs() < 1e-6);
 +}
 diff --git a/trainworld/sim/src/track/wasm/runrows.rs b/trainworld/sim/src/track/wasm/runrows.rs
-index 0ace868..29848f1 100644
+index 0ace868..c84570f 100644
 --- a/trainworld/sim/src/track/wasm/runrows.rs
 +++ b/trainworld/sim/src/track/wasm/runrows.rs
-@@ -313,6 +313,21 @@ impl TrackApi {
+@@ -313,6 +313,22 @@ impl TrackApi {
              out.extend([run as f64, end as f64, place as f64, s0, s1, (pts.len() / 2) as f64]);
              out.extend(pts);
          }
-+        // MOD (other platform): each run's other platforms at its stops on the way, and which of its timetables take them
++        // MOD (other platform, detour): each run's other platforms at its stops on the way and its ways round single-track
++        // blocks, and which of its timetables take them
 +        let mids: Vec<(super::midalt::MidAlt, Vec<f64>)> = super::midalt::mid_alts(net, &self.w.svc, id)
 +            .into_iter()
 +            .filter_map(|m| {
-+                let pts = super::midalt::alt_points(net, &m, ls.runs[m.run as usize].stop_s[m.stop], ALT_STEP_M);
++                let pts = super::midalt::alt_points(net, &m, m.mid, ALT_STEP_M);
 +                (pts.len() >= 4).then_some((m, pts))
 +            })
 +            .collect();
 +        out.push(mids.len() as f64);
 +        for (m, pts) in mids {
-+            out.extend([m.run as f64, m.stop as f64, m.s0, m.s1]);
++            out.extend([m.run as f64, if m.stop == usize::MAX { -1.0 } else { m.stop as f64 }, m.s0, m.s1]);
 +            out.extend(m.takes.iter().map(|&w| w as f64));
 +            out.push((pts.len() / 2) as f64);
 +            out.extend(pts);
