@@ -2707,7 +2707,7 @@ index 54bab40..42d6593 100644
    return lineAt(R, rd);
  }`;
 diff --git a/trainworld/app/src/map/trainGuard.ts b/trainworld/app/src/map/trainGuard.ts
-index 7b0acea..e48d4da 100644
+index 7b0acea..d88bc7b 100644
 --- a/trainworld/app/src/map/trainGuard.ts
 +++ b/trainworld/app/src/map/trainGuard.ts
 @@ -35,7 +35,7 @@ import { arriveS, profileS, trainFrame, trainFrameInto } from "./networkEval";
@@ -2719,7 +2719,17 @@ index 7b0acea..e48d4da 100644
  
  /** T-2980, T-7086: the place a trip leaving an end starts from (same frame as arrival codes), -1 none. */
  const leftFrom = (v: number) => (v < 4 ? -1 : v);
-@@ -178,6 +178,10 @@ export class TrainGuard {
+@@ -83,6 +83,9 @@ const MOVE_KEY = 2 ** 26;
+ /** T-3202: a stop this near either end of a single-track stretch, m, is where a train waits for it and
+  * where it is clear of it (a dead end's train stands mid-platform, a hold short of the stretch) */
+ const SINGLE_STOP_M = 300;
++/** MOD (passing points): two single-track stretches whose ends are this close meet at a passing point with no double
++ * track between them, m (`holdOnSingles`) */
++const JOIN_M = 5;
+ /** T-3202: a train goes onto a single-track stretch this long after one coming the other way has
+  * reached its stop, game s */
+ const SINGLE_AFTER_S = 5;
+@@ -178,6 +181,10 @@ export class TrainGuard {
    /** T-3202, per line: its two-way single-track stretches, 4 numbers each: stretch, where it starts and
     * ends along run 0 (m), and which way run 0 runs over it (0 or 1, by the stretch's first edge) */
    private singleOn = new Map<number, number[]>();
@@ -2730,7 +2740,7 @@ index 7b0acea..e48d4da 100644
    /** per profile and stretch start: the trip times it leaves its stop onto the stretch and reaches
     * its stop past it (`singleSpan`) */
    private singleCache = new Map<number, number>();
-@@ -644,8 +648,21 @@ export class TrainGuard {
+@@ -644,8 +651,21 @@ export class TrainGuard {
      this.baysFor = B;
      this.guardedTrack.set(this.trackBase);
      this.guardedAll.set(this.allBase);
@@ -2752,18 +2762,21 @@ index 7b0acea..e48d4da 100644
      for (let i = 0; i < f.trips.length / 2; i++) {
        if (B[i * BAY_STRIDE + 2] < 4) continue;
        const l = profileLine(f.trips[i * 2]);
-@@ -1480,7 +1497,9 @@ export class TrainGuard {
+@@ -1480,7 +1500,12 @@ export class TrainGuard {
        const step = run === 0 ? 4 : -4;
        for (let q = run === 0 ? 0 : st.length - 4; q >= 0 && q < st.length; q += step) {
          const a = run === 0 ? st[q + 1] : L - st[q + 2], b = run === 0 ? st[q + 2] : L - st[q + 1];
 -        const [tIn, tOut] = this.singleSpan(n, p, a, b, half[c]);
 +        const ends = (profileLine(p) * 2 + profileRun(p)) * 2;
-+        const two = (this.twoPlaceEnds.has(ends) ? 1 : 0) | (this.twoPlaceEnds.has(ends + 1) ? 2 : 0);
++        // MOD (passing points): the stretch starts or ends where the one before or after it along run 0 meets it,
++        // with no double track between (a passing station on the node itself)
++        const lo = q >= 4 && Math.abs(st[q - 4 + 2] - st[q + 1]) < JOIN_M, hi = q + 4 < st.length && Math.abs(st[q + 4 + 1] - st[q + 2]) < JOIN_M;
++        const two = (this.twoPlaceEnds.has(ends) ? 1 : 0) | (this.twoPlaceEnds.has(ends + 1) ? 2 : 0) | ((run === 0 ? lo : hi) ? 4 : 0) | ((run === 0 ? hi : lo) ? 8 : 0);
 +        const [tIn, tOut] = this.singleSpan(n, p, a, b, half[c], two);
          if (base + tOut + SINGLE_AFTER_S <= uTime || tOut <= tIn) continue;
          const clearing = base + tOut <= uTime;
          const was = prevS[i], sIn = profileS(n, p, tIn);
-@@ -1496,7 +1515,7 @@ export class TrainGuard {
+@@ -1496,7 +1521,7 @@ export class TrainGuard {
          const qn = q + step;
          if (on && qn >= 0 && qn < st.length) {
            const an = run === 0 ? st[qn + 1] : L - st[qn + 2], bn = run === 0 ? st[qn + 2] : L - st[qn + 1];
@@ -2772,18 +2785,18 @@ index 7b0acea..e48d4da 100644
            if (tInN <= tOut + SINGLE_AFTER_S) continue;
          }
          break;
-@@ -1577,8 +1596,8 @@ export class TrainGuard {
+@@ -1577,8 +1602,8 @@ export class TrainGuard {
    /** Trip times when profile `p` leaves its stop onto the single-track stretch [a, b] along its run
     * (or its front reaches the stretch, `CONFLICT_BEFORE_M` short, where no stop is near) and reaches
     * its stop past it (or its back is `CONFLICT_AFTER_M` past). */
 -  private singleSpan(n: NetworkBuffers, p: number, a: number, b: number, h: number): readonly [number, number] {
 -    const key = p * 2 ** 27 + Math.round(a * 2);
 +  private singleSpan(n: NetworkBuffers, p: number, a: number, b: number, h: number, two = 0): readonly [number, number] {
-+    const key = (p * 2 ** 27 + Math.round(a * 2)) * 4 + two;
++    const key = (p * 2 ** 27 + Math.round(a * 2)) * 16 + two;
      const tIn = this.singleCache.get(key * 2), tOut = this.singleCache.get(key * 2 + 1);
      if (tIn !== undefined && tOut !== undefined) return [tIn, tOut];
      const ph = n.phases, first = n.meta[p * 4], count = n.meta[p * 4 + 1], dur = n.meta[p * 4 + 2];
-@@ -1588,6 +1607,10 @@ export class TrainGuard {
+@@ -1588,6 +1613,10 @@ export class TrainGuard {
      // (a passing/dead-end split, not a no-passing one-track stop on single track, T-3332)
      const splitAt = (s: number): boolean => {
        if (!n.sampleLane) return s <= s0 + 1 || s >= sEnd - 1;
@@ -2794,6 +2807,24 @@ index 7b0acea..e48d4da 100644
        const { geo, d } = trainFrame(n, p, s);
        return laneAt(n, geo, d) > 0.5;
      };
+@@ -1603,9 +1632,15 @@ export class TrainGuard {
+         s += (v * v) / (2 * -acc);
+       }
+       // the last stand near the start (where it leaves from), the first near the end (where it arrives)
+-      if (s >= a - SINGLE_STOP_M && s <= Math.min(a + SINGLE_STOP_M, mid) && (s <= a + 1 || splitAt(s))) x = t1;
+-      else if (Number.isNaN(y) && s >= Math.max(b - SINGLE_STOP_M, mid) && s <= b + SINGLE_STOP_M && (s >= b - 1 || splitAt(s))) y = from;
++      if (s >= a - SINGLE_STOP_M && s <= Math.min(a + SINGLE_STOP_M, mid) && (s <= a + 1 || (two & 4 && s <= a + JOIN_M) || splitAt(s))) x = t1;
++      else if (Number.isNaN(y) && s >= Math.max(b - SINGLE_STOP_M, mid) && s <= b + SINGLE_STOP_M && (s >= b - 1 || (two & 8 && s >= b - JOIN_M) || splitAt(s))) y = from;
+     }
++    // MOD (passing points): one running through a passing station on the node between two stretches is off the one
++    // behind and onto the one ahead as its middle passes the node (on the station's own track meanwhile), where one
++    // waiting for the stretch ahead stands: going by its front and back, two trains meeting there each held the
++    // stretch the other wanted, and both stood at the station until one was let on (20 min and more)
++    if (Number.isNaN(x) && two & 4) x = a <= s0 + HOLD_TOL_M ? 0 : timeAt(n, p, a, dur);
++    if (Number.isNaN(y) && two & 8) y = b >= sEnd - HOLD_TOL_M ? dur : timeAt(n, p, b, dur);
+     if (Number.isNaN(x)) x = a - h - CONFLICT_BEFORE_M <= s0 + HOLD_TOL_M ? 0 : timeAt(n, p, a - h - CONFLICT_BEFORE_M + HOLD_TOL_M, dur);
+     if (Number.isNaN(y)) y = b + h + CONFLICT_AFTER_M >= sEnd - HOLD_TOL_M ? dur : timeAt(n, p, b + h + CONFLICT_AFTER_M, dur);
+     this.singleCache.set(key * 2, x);
 diff --git a/trainworld/app/src/ui/AccountPanel.tsx b/trainworld/app/src/ui/AccountPanel.tsx
 index c4e654d..19c04bc 100644
 --- a/trainworld/app/src/ui/AccountPanel.tsx
