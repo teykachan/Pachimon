@@ -3436,6 +3436,29 @@ index 0000000..3a7d997
 +    </>
 +  );
 +}
+diff --git a/trainworld/app/src/ui/inspector/MareyChart.tsx b/trainworld/app/src/ui/inspector/MareyChart.tsx
+index 2974320..9c134c1 100644
+--- a/trainworld/app/src/ui/inspector/MareyChart.tsx
++++ b/trainworld/app/src/ui/inspector/MareyChart.tsx
+@@ -71,10 +71,14 @@ function profilePoints(n: NetworkBuffers, p: number, interior = true): number[]
+     const t1 = i + 1 < first + count ? n.phases[(i + 1) * 4] : tripS;
+     out.push(t, s);
+     if (interior && a !== 0 && t1 > t) {
+-      const stop = a < 0 ? v / -a : Infinity;
+-      for (const f of [0.25, 0.5, 0.75]) {
+-        const tt = Math.min((t1 - t) * f, stop);
+-        out.push(t + (t1 - t) * f, s + v * tt + 0.5 * a * tt * tt);
++      // MOD (end stands): over the braking only, not the stand after it to the trip's end (the last phase brakes into
++      // the last stop and stands there to the trip's end, a headway or more where the line waits at its ends): spread
++      // over that, the points put its arrival there minutes late
++      const span = a < 0 ? Math.min(t1 - t, v / -a) : t1 - t;
++      for (const f of [0.25, 0.5, 0.75, 1]) {
++        const tt = span * f;
++        if (f === 1 && span >= t1 - t) break;
++        out.push(t + tt, s + v * tt + 0.5 * a * tt * tt);
+       }
+     }
+   }
 diff --git a/trainworld/app/src/ui/inspector/SchedulePanel.tsx b/trainworld/app/src/ui/inspector/SchedulePanel.tsx
 index 08b7b9a..d8023ae 100644
 --- a/trainworld/app/src/ui/inspector/SchedulePanel.tsx
@@ -4051,6 +4074,26 @@ index 0000000..90c38c8
 +export function lineRidersText(v: number | null | undefined): string {
 +  return v === undefined ? "" : v === null ? "…" : t("trackInspector.ridersValue", { n: v < 0.5 ? "0" : forecast(v) });
 +}
+diff --git a/trainworld/app/src/ui/inspector/TrainTable.tsx b/trainworld/app/src/ui/inspector/TrainTable.tsx
+index a7bcead..23a57b5 100644
+--- a/trainworld/app/src/ui/inspector/TrainTable.tsx
++++ b/trainworld/app/src/ui/inspector/TrainTable.tsx
+@@ -95,7 +95,14 @@ function stopTimes(net: NetworkBuffers, p: number, offs: number[]): Float64Array
+       if (k === offs.length - 1) { out[k++] = arrived; break; }
+     }
+   }
+-  if (k === offs.length - 1) out[k] = at ? arrived : tripS;
++  if (k === offs.length - 1 && !at && count > 0) {
++    // MOD (end stands): a trip's last phase is often its braking into the last stop, with no stand phase after it
++    // (it stands there to the trip's end): it arrives as that braking ends, not at the trip's end, which takes in its
++    // stand there before its next departure (`end_wait`, a headway or more: shown half an hour late)
++    const q = first + count - 1, tq = net.phases[q * 4], s = net.phases[q * 4 + 1], v = net.phases[q * 4 + 2], a = net.phases[q * 4 + 3];
++    if (a < 0 && v > 0 && Math.abs(s + (v * v) / (2 * -a) - offs[k]) < 1.5) { out[k] = Math.min(tq + v / -a, tripS); at = true; }
++  }
++  if (k === offs.length - 1 && Number.isNaN(out[k])) out[k] = at ? arrived : tripS;
+   return out;
+ }
+ 
 diff --git a/trainworld/app/src/ui/inspector/timetableText.ts b/trainworld/app/src/ui/inspector/timetableText.ts
 new file mode 100644
 index 0000000..7d06d5d
