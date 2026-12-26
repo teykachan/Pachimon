@@ -1,9 +1,9 @@
 diff --git a/MOD-custom-timetable.md b/MOD-custom-timetable.md
 new file mode 100644
-index 0000000..d18a372
+index 0000000..7c380e6
 --- /dev/null
 +++ b/MOD-custom-timetable.md
-@@ -0,0 +1,215 @@
+@@ -0,0 +1,233 @@
 +# Pachimon mod（時刻表カスタマイズ・端末間同期・区間の収支・走行中の列車・飛行機・信号場・観光路線 ほか）
 +
 +路線の停車地を1つ選び、そこを発車する時刻を自由に入力すると、列車（バス・フェリーも）がその時刻ちょうどに発車するようになる mod です。時刻表は曜日・祝日ごとに最大7通り作れます。
@@ -125,23 +125,41 @@ index 0000000..d18a372
 +
 +## メモリ不足のときの自動抑制
 +
-+遊んでいる間、数秒ごとにタブのメモリ（設定の「メモリ」欄と同じ見積もり、Chrome ではページの JS ヒープも）を見て、ブラウザにタブを落とされて再読み込みになる前に手を打ちます。
++遊んでいる間、毎秒タブのメモリを見積もり、ブラウザにタブを落とされて再読み込みになる前に手を打ちます。
 +
-+- **節約（tight）**：追加の計算と読み込みを抑えます。上の「メモリ節約中」の表示は閉じられます。
++- **見積もり**：実際に測れる値から計算します。
++  - 需要の計算ワーカーと時計ワーカーの WASM メモリを使います。路線網に比例して増えるページ側のメモリは、時計ワーカーの約 4.1 倍として数えます。
++    - iPhone 相当のエミュレーションで実測（レンダラーの PSS）に合わせました。新規ゲームは 507 MB、501 日目の東京のセーブは 829 MB でした。
++  - スマホ以外では、設定の「メモリ」欄の見積もりのほうが大きければそちらを使います。
++  - Chrome ではページの JS ヒープの割合も見ます。
++  - 直近 10 秒の増え方から 6 秒先を予測し、その予測でも判定します。
++- **常時：計算ワーカーごとの上限**：遊んでいる間、需要の計算ワーカーは、タブの限界（下の「上限」）までの残りを分け合った分しか増えられません（`sim/src/heap.rs` の `set_heap_limit`）。
++  - 上限を超えて増えようとしたワーカーはそれだけがメモリ不足で落ちます。ページがそれを受けて一時停止し、ワーカーを減らして立て直します。タブごと落とされるのを避けるためです。
++  - 次の場合は上限をかけません。
++    - 読み込み中（読み込み中のメモリ不足は本家の再試行の仕組みが扱います）
++    - ワーカーの入れ替え中
++    - 都市を開いている途中
++    - ワーカーが落ちてから 2 分間
++  - 上限は、ワーカーが今抱えている分と通常の計算に要る分の 1.15 倍の、大きいほうを下回りません。
++- **節約（tight）**：追加の計算と読み込みを抑え、すぐに保存します。上の「メモリ節約中」の表示は閉じられます。
 +  - 需要の補助計算（フォーカス・サイド計算）を止め、計算ワーカーも増やしません。
 +  - 見ている都市を詳しく計算し直すのをやめます。
 +  - 地図タイルのキャッシュを最小にします。
 +  - 計算ワーカーが余分に抱えたメモリは、プレイヤーが離れるのを待たずに返します。
-+- **危険（critical）**：ゲームを一時停止し、需要の計算ワーカーをすべて入れ替えます（2つ以上あれば半分に減らす）。表示中の数字はそのままです。
++- **危険（critical）**：ゲームを一時停止して保存し、需要の計算ワーカーをすべて入れ替えます（2つ以上あれば半分に減らす）。表示中の数字はそのままです。
++  - 予測が上限を超えそうなときも、ここに入ります。
 +  - 節約の線より下がると自動で再開します。上の表示の「再開」で自分で再開することもでき、「保存して再読み込み」ならメモリがすべて空きます。
 +  - 遊んでいる最中に計算ワーカーが実際にメモリ不足になったときも、同じように一時停止します。
 +  - 一度止めた後は、見積もりがそのときの最大から 10% 以上増えるまで再び止めません。
++- **タブが隠れたとき**：すぐ保存します。スマホは裏に回った大きなページから落とすためです。節約中なら、計算ワーカーの余分なメモリも返します。
 +- **線の高さ**：
-+  - iPhone・iPad など、メモリ量を教えないスマホ・タブレットでは、節約 1.2 GB、危険 1.4 GB です。
-+  - それ以外は、設定のメモリ上限の 80% が節約、92% が危険です。
++  - iPhone・iPad など、メモリ量を教えないスマホ・タブレットでは、上の実測ベースの見積もりで判定します。節約 1.0 GB、危険 1.2 GB、上限 1.3 GB です。
++    - 以前は、パソコンの Chrome で作った見積もりを使っていました。スマホではこれが 0.5 GB ほど大きく出るため、新規ゲームでもすぐ「節約」になっていました。
++  - それ以外は、設定のメモリ上限の 80% が節約、92% が危険、100% が上限です。
 +- **確認用の URL オプション**：
-+  - `?memoryGuardGB=節約,危険`（GB）で線を変えられます。
++  - `?memoryGuardGB=節約,危険`（GB）で線を変えられます。上限は危険の 8% 上になります。
 +  - `?memoryGuard=0` で無効になります。
++  - `?debug=1` のときは、`twMemoryGuard` で見積もりを読めます。
 +
 +## 終点で折り返す向き
 +
@@ -611,34 +629,45 @@ index ed77ddc..7fce0d1 100644
    inClickOrder(() => {
 diff --git a/trainworld/app/src/game/memoryGuard.ts b/trainworld/app/src/game/memoryGuard.ts
 new file mode 100644
-index 0000000..5179047
+index 0000000..63775ef
 --- /dev/null
 +++ b/trainworld/app/src/game/memoryGuard.ts
-@@ -0,0 +1,129 @@
-+// MOD (memory guard): keep a game in play from running the tab out of memory, which the browser answers by killing the
-+// tab (iOS reloads it; game/oomRetry.ts then opens the game again with less). Every few seconds the tab's memory is
-+// estimated from the demand workers' WASM (`liveBytes`, the fit Settings' Memory row shows) and, where Chrome tells it,
-+// the page's own JS heap. Past the tight line the extra work holds back (workers/memoryPressure.ts: the demand pool's
-+// side jobs and growth, zones refined for being looked at, the map's tile cache) and the workers' slack is given back
-+// at once; past the critical line, or when a demand worker runs out of memory while playing, the game pauses too, every
-+// demand worker is replaced (half the solving workers go) and a note says so. Once the memory is back under the tight
-+// line the game runs on by itself, unless the player paused or ran it meanwhile.
+@@ -0,0 +1,209 @@
++// MOD (memory guard): keep a game from running the tab out of memory, which the browser answers by killing the tab (iOS
++// reloads it; game/oomRetry.ts then opens the game again with less). Every second the tab's memory is estimated from
++// what is measured (each demand worker's and the clock worker's WASM) and, off phones, from the fit Settings' Memory row shows (`liveBytes`), whichever is more; where it is heading, from
++// its rise over the last seconds, counts too. Four steps:
++// - always: each demand worker may grow only by its share of what is left below the tab's limit (`setHeapLimits`): one
++//   that would pass it fails alone as out of memory, which the page answers (the next steps), where the browser would
++//   kill the tab;
++// - tight: the extra work holds back (workers/memoryPressure.ts: the demand pool's side jobs and growth, zones refined
++//   for being looked at, the map's tile cache), the workers' slack is given back, and the game is saved at once;
++// - critical, or a demand worker ran out of memory while playing: the game pauses too, is saved, every demand worker is
++//   replaced (half the solving workers go) and a note says so; once the memory is back under the tight line the game
++//   runs on by itself, unless the player paused or ran it meanwhile;
++// - the tab hidden (where a phone kills a big page first): the game is saved at once, and short of memory gives back
++//   what it can.
 +
 +import { signal } from "@preact/signals";
 +import { clock } from "./clock";
++import { lastSaved } from "./money";
 +import { demandStopped, gameReady } from "./loading";
-+import { demandWorkersWasmMB, relieveDemandMemory } from "../workers/demandClient";
++import { demandWorkersWasmMB, limitDemandMemory, relieveDemandMemory } from "../workers/demandClient";
++import { saveSoon } from "../workers/clockClient";
 +import { liveBytes } from "../workers/liveMemory";
 +import { memBudget, tabLimited } from "../workers/deviceMemory";
-+import { memoryFailedAt, memoryLevel } from "../workers/memoryPressure";
++import { clockWasmBytes, memoryFailedAt, memoryLevel, workerOutOfMemory } from "../workers/memoryPressure";
 +
-+const GB = 2 ** 30;
-+const CHECK_MS = 4000;
++const GB = 2 ** 30, MB = 2 ** 20;
++const CHECK_MS = 1000;
 +/** a phone or tablet whose browser says nothing of memory (iOS): its tab is killed from about 1.4 GB, and crashed games
-+ * peaked at 1.27-1.71 GB (game/memoryEstimate.ts, T-3940) */
-+const TAB_TIGHT = 1.2 * GB, TAB_CRITICAL = 1.4 * GB;
++ * peaked at 1.27-1.71 GB (game/memoryEstimate.ts, T-3940). Its lines are on the measured estimate (`measured`), which
++ * an emulated iPhone's page matched; the fit (`liveBytes`) was made on desktop Chrome and reads a phone's page about
++ * 0.5 GB high (1.28 GB for an empty new game that took 0.75), so it is not used there. `TAB_HARD`: the demand
++ * workers' limit (`setHeapLimits`). */
++const TAB_TIGHT = 1.0 * GB, TAB_CRITICAL = 1.2 * GB, TAB_HARD = 1.3 * GB;
 +/** elsewhere, shares of the budget (`memBudget`, Settings' Memory row, red from 85%) */
-+const TIGHT = 0.8, CRITICAL = 0.92;
++const TIGHT = 0.8, CRITICAL = 0.92, HARD = 1;
 +/** the tight line is left only this far under it, so it does not flap */
 +const EASE = 0.93;
 +/** shares of the JS heap's limit (Chrome's `performance.memory`) */
@@ -648,6 +677,18 @@ index 0000000..5179047
 +const REPAUSE_GROWTH = 1.1;
 +/** at most one hard relief (every worker replaced) this often */
 +const RELIEF_GAP_MS = 3 * 60_000;
++/** after a demand worker ran out of memory, the workers' limits are lifted this long (ms) */
++const LIMIT_REST_MS = 2 * 60_000;
++/** at most one save for memory this often (the tab hiding saves whenever) */
++const SAVE_GAP_MS = 2 * 60_000;
++/** the rise is read over this window and carried this far ahead (ms) */
++const TREND_WINDOW_MS = 10_000, TREND_AHEAD_MS = 6_000;
++/** the measured estimate (`measured`): the page with nothing open, and bytes per byte of the clock worker's WASM, which
++ * stands for all that grows with the network outside the demand workers (the page's heap, the map's sources, the other
++ * workers). Fitted on an emulated iPhone's tab (the renderer process's PSS): an empty new game took 507 MB with 9 MB of
++ * clock WASM and 41 of demand, a 501-day Tokyo game 829 MB with 83 and 57; the same game on desktop Chrome took 1,060
++ * with 97 and 240, which the fit puts at 1,070. */
++const PAGE_BASE = 430 * MB, PER_CLOCK = 4.1;
 +
 +export type GuardNote = { kind: "paused" | "failed" | "tight"; at: number };
 +/** the note over the map, null when none */
@@ -655,27 +696,65 @@ index 0000000..5179047
 +/** the player closed the tight note: not shown again this page */
 +let tightClosed = false;
 +
-+/** `?memoryGuardGB=a,b`: the tight and critical lines in GB, for checks */
-+let fixedLines: { tight: number; critical: number } | null | undefined;
-+function lines(): { tight: number; critical: number } {
++/** `?memoryGuardGB=a,b`: the tight and critical lines in GB, for checks (the hard line 8% over the critical) */
++let fixedLines: { tight: number; critical: number; hard: number } | null | undefined;
++function lines(): { tight: number; critical: number; hard: number } {
 +  if (fixedLines === undefined) {
 +    const q = (new URLSearchParams(location.search).get("memoryGuardGB") ?? "").split(",").map(Number);
-+    fixedLines = q.length === 2 && q.every((x) => x > 0) ? { tight: q[0] * GB, critical: q[1] * GB } : null;
++    fixedLines = q.length === 2 && q.every((x) => x > 0) ? { tight: q[0] * GB, critical: q[1] * GB, hard: q[1] * 1.08 * GB } : null;
 +  }
 +  if (fixedLines) return fixedLines;
-+  return tabLimited() ? { tight: TAB_TIGHT, critical: TAB_CRITICAL } : { tight: TIGHT * memBudget(), critical: CRITICAL * memBudget() };
++  const b = memBudget();
++  return tabLimited() ? { tight: TAB_TIGHT, critical: TAB_CRITICAL, hard: TAB_HARD } : { tight: TIGHT * b, critical: CRITICAL * b, hard: HARD * b };
 +}
 +
-+/** bytes the tab takes, as Settings' Memory row counts them; null before the demand workers have said */
-+export function tabBytes(): number | null {
++type ChromeMemory = { usedJSHeapSize: number; totalJSHeapSize: number; jsHeapSizeLimit: number };
++const chromeMemory = () => (performance as Performance & { memory?: ChromeMemory }).memory;
++
++/** bytes the tab takes, from what is measured: the demand workers' WASM, and the clock worker's for what grows with the
++ * network; null before the demand workers have said */
++function measured(): number | null {
 +  const w = demandWorkersWasmMB();
-+  return w === null ? null : liveBytes(w.solving.map((m) => m * 2 ** 20), w.aux * 2 ** 20);
++  if (w === null) return null;
++  return PAGE_BASE + (w.solving.reduce((a, m) => a + m, 0) + w.aux) * MB + PER_CLOCK * clockWasmBytes.peek();
++}
++
++/** bytes the tab takes, as the guard judges it (Settings' Memory row off phones, or what is measured if more); null
++ * before the demand workers have said */
++export function tabBytes(): number | null {
++  const w = demandWorkersWasmMB(), m = measured();
++  if (w === null || m === null) return null;
++  return tabLimited() ? m : Math.max(m, liveBytes(w.solving.map((x) => x * MB), w.aux * MB));
 +}
 +function heapShare(): number | null {
-+  const m = (performance as Performance & { memory?: { usedJSHeapSize: number; jsHeapSizeLimit: number } }).memory;
++  const m = chromeMemory();
 +  return m && m.jsHeapSizeLimit > 0 ? m.usedJSHeapSize / m.jsHeapSizeLimit : null;
 +}
 +
++/** the estimates of the last `TREND_WINDOW_MS` */
++const seen: { t: number; b: number }[] = [];
++/** where the estimate is heading: `est` and its rise since the window's least, carried `TREND_AHEAD_MS` ahead */
++function heading(est: number, now: number): number {
++  seen.push({ t: now, b: est });
++  while (seen.length && seen[0].t < now - TREND_WINDOW_MS) seen.shift();
++  let low = seen[0];
++  for (const s of seen) if (s.b <= low.b) low = s;
++  const dt = now - low.t;
++  return dt >= 2000 && est > low.b ? est + ((est - low.b) / dt) * TREND_AHEAD_MS : est;
++}
++
++let lastSave = -Infinity;
++/** the game saved at the next quiet moment, at most every `SAVE_GAP_MS` unless `now` */
++function saveForMemory(now = false) {
++  const t = performance.now();
++  if (!now && t - lastSave < SAVE_GAP_MS) return;
++  lastSave = t;
++  saveSoon();
++  console.info("memory guard: saving the game at the next quiet moment"); // i18n-ignore
++}
++
++/** performance.now() of the last demand worker out of memory, loading or playing */
++let lastFailureSeen = -Infinity;
 +let pausedByGuard = false, pausedAt = 0, lastRelief = -Infinity, lastFailure = 0;
 +
 +function pause(kind: "paused" | "failed", est: number | null) {
@@ -684,31 +763,40 @@ index 0000000..5179047
 +  if (clock?.running.peek()) { clock.setRunning(false); pausedByGuard = true; }
 +  pausedAt = est ?? pausedAt;
 +  memoryNote.value = { kind, at: now };
++  saveForMemory(true);
 +  if (kind === "paused" && now - lastRelief >= RELIEF_GAP_MS) { lastRelief = now; relieveDemandMemory(true); }
 +  console.warn(`memory guard: the game paused (${kind}), about ${est === null ? "?" : (est / GB).toFixed(2)} GB against ${(lines().critical / GB).toFixed(2)} GB`); // i18n-ignore
 +}
 +
 +function check() {
-+  if (!gameReady.peek() || demandStopped.peek() || !clock) return;
++  const est = tabBytes(), now = performance.now(), { tight, critical, hard } = lines();
++  // every demand worker kept below the tab's limit while the game is in play (a load has its own answer to a worker out
++  // of memory, game/oomRetry.ts), but not for a while after one failed: the pause and the smaller pool answer that
++  const play = gameReady.peek() && !demandStopped.peek();
++  limitDemandMemory(play && est !== null && now - lastFailureSeen >= LIMIT_REST_MS ? Math.max(0, hard - est) : null);
++  if (!play || !clock) return;
 +  // the player ran the game again (or paused it themselves after): the guard's pause is over
 +  if (pausedByGuard && clock.running.peek()) { pausedByGuard = false; if (memoryNote.peek()?.kind !== "tight") memoryNote.value = null; }
-+  const est = tabBytes(), heap = heapShare(), { tight, critical } = lines();
-+  const over = (line: number, heapLine: number) => (est !== null && est >= line) || (heap !== null && heap >= heapLine);
++  const ahead = est === null ? null : heading(est, now), heap = heapShare();
++  const over = (e: number | null, line: number, heapLine: number) => (e !== null && e >= line) || (heap !== null && heap >= heapLine);
 +  const failed = memoryFailedAt.peek();
 +  if (failed > lastFailure) { lastFailure = failed; return pause("failed", est); }
-+  if (over(critical, HEAP_CRITICAL)) {
++  // critical: there now, or heading past the hard line within seconds
++  if (over(est, critical, HEAP_CRITICAL) || (ahead !== null && ahead >= hard)) {
 +    if (!pausedByGuard && (pausedAt === 0 || (est ?? 0) > pausedAt * REPAUSE_GROWTH)) return pause("paused", est);
 +    if (pausedByGuard && est !== null) pausedAt = Math.max(pausedAt, est);
 +    memoryLevel.value = 2;
 +    return;
 +  }
 +  const level = memoryLevel.peek();
-+  const tightNow = over(tight, HEAP_TIGHT) || (level >= 1 && over(tight * EASE, HEAP_TIGHT * EASE));
++  // tight: there, heading there, or not yet clear of it again
++  const tightNow = over(ahead, tight, HEAP_TIGHT) || (level >= 1 && over(est, tight * EASE, HEAP_TIGHT * EASE));
 +  if (tightNow) {
 +    if (level === 0) {
 +      relieveDemandMemory(false);
-+      console.info(`memory guard: memory is tight, about ${est === null ? "?" : (est / GB).toFixed(2)} GB against ${(tight / GB).toFixed(2)} GB; extra work held back`); // i18n-ignore
-+      if (!tightClosed && !memoryNote.peek()) memoryNote.value = { kind: "tight", at: performance.now() };
++      saveForMemory();
++      console.info(`memory guard: memory is tight, about ${est === null ? "?" : (est / GB).toFixed(2)} GB (heading for ${ahead === null ? "?" : (ahead / GB).toFixed(2)}) against ${(tight / GB).toFixed(2)} GB; extra work held back`); // i18n-ignore
++      if (!tightClosed && !memoryNote.peek()) memoryNote.value = { kind: "tight", at: now };
 +    }
 +    memoryLevel.value = 1;
 +    // (paused for memory and still tight: the note stays, the game waits)
@@ -727,10 +815,20 @@ index 0000000..5179047
 +  if (started || new URLSearchParams(location.search).get("memoryGuard") === "0") return;
 +  started = true;
 +  setInterval(check, CHECK_MS);
++  // for checks: the figures the guard goes by
++  if (new URLSearchParams(location.search).has("debug")) (globalThis as { twMemoryGuard?: unknown }).twMemoryGuard = { tabBytes, measured, lines, clockWasm: () => clockWasmBytes.peek(), level: () => memoryLevel.peek(), saved: () => lastSaved.peek() };
 +  // another game: its own figures
-+  gameReady.subscribe((ready) => { if (!ready) { pausedByGuard = false; pausedAt = 0; memoryLevel.value = 0; memoryNote.value = null; } });
++  gameReady.subscribe((ready) => { if (!ready) { pausedByGuard = false; pausedAt = 0; seen.length = 0; memoryLevel.value = 0; memoryNote.value = null; } });
 +  // a worker out of memory pauses at once, not at the next check
 +  memoryFailedAt.subscribe((t) => { if (t) check(); });
++  // (any worker failure for memory, a load's too, lifts the limits for a while)
++  workerOutOfMemory.subscribe((t) => { if (t) lastFailureSeen = t; });
++  // a hidden tab is the one a phone kills first, and may not come back: saved now, and short of memory, lighter
++  document.addEventListener("visibilitychange", () => {
++    if (document.visibilityState !== "hidden" || !gameReady.peek()) return;
++    saveForMemory(true);
++    if (memoryLevel.peek() >= 1) relieveDemandMemory(false);
++  });
 +}
 +
 +/** the player ran the game on from the note */
@@ -4565,11 +4663,47 @@ index d969865..e764c21 100644
 +.live-trains .live-dir td { color: var(--muted); font-size: 11px; padding-top: 6px; border-top: none; }
 +.live-trains .live-row { cursor: pointer; }
 +.live-trains .live-row:hover td { background: rgba(128,128,128,.12); }
+diff --git a/trainworld/app/src/workers/clock.worker.ts b/trainworld/app/src/workers/clock.worker.ts
+index 7426e3b..70b4ed7 100644
+--- a/trainworld/app/src/workers/clock.worker.ts
++++ b/trainworld/app/src/workers/clock.worker.ts
+@@ -520,7 +520,12 @@ function failAnswer(msg: ToClock, issues: string[] = ["Internal"]) { // i18n-ign
+ /** wall ms of the tick that first saw the game unsaved (0: saved): the three-period fallback counts from it, so the
+  * first edit after a long quiet stretch still waits for a quiet moment */
+ let unsavedSince = 0;
++/** MOD (memory guard): the WASM memory last told the page, bytes */
++let sentMem = 0;
+ function tick() {
++  // MOD (memory guard): the page counts this worker's memory with the rest
++  const mem = cs.freezeMemory?.buffer.byteLength ?? 0;
++  if (Math.abs(mem - sentMem) >= 1 << 20) send({ kind: "wasmMem", bytes: (sentMem = mem) });
+   // T-4272: nor while answered edits owe their services, or the cars bought for them are off the ledger (an edit's
+   // follow-up works them out and books them within a few tasks)
+   if (!cs.api || cs.api.owed_left()) return;
+@@ -939,6 +944,10 @@ type MessageHandlers = {
+ };
+ 
+ const MESSAGE_HANDLERS: MessageHandlers = {
++  // MOD (memory guard)
++  saveSoon: () => {
++    saves.due = true;
++  },
+   opened: (msg) => {
+     cs.opened = [...msg.zones];
+     saves.dirty = true;
 diff --git a/trainworld/app/src/workers/clockClient.ts b/trainworld/app/src/workers/clockClient.ts
-index 815a5d7..099cb44 100644
+index 815a5d7..bfcd7f2 100644
 --- a/trainworld/app/src/workers/clockClient.ts
 +++ b/trainworld/app/src/workers/clockClient.ts
-@@ -119,7 +119,7 @@ function answer(h: Waiting, d: Float64Array) {
+@@ -56,6 +56,7 @@ import { serveDataFiles } from "../game/dataFiles";
+ import { onOutlinesUpdate, outlinesUnavailable, packedOutlinesNow, type PackedOutlines } from "../map/coarseOutlines";
+ import { heapStep } from "./deviceMemory";
+ import { askBeforeLeaving, keepStorage } from "../game/saveSafety";
++import { clockWasmBytes } from "./memoryPressure";
+ import { afterPaint, BUSY_MS, expectedMs, hideBusy, learnBusy, showBusy } from "../game/busy";
+ import { addTerrainGrid, dropTerrainGrids, groundNet, setTerrainIndex } from "../game/terrain";
+ import { addTownOutline, clearTownOutlines } from "../map/townArea";
+@@ -119,7 +120,7 @@ function answer(h: Waiting, d: Float64Array) {
   * for it (at most POLL_REST_MAX_MS), so they take at most a third of the worker. The rest paces repeats: a panel's first
   * ask, `fresh` (ui/useClockQuery.ts `useFirstAsk`), goes at once (T-5631). */
  const POLL_READS = new Set<ClockQ["what"]>(["today", "pastFares", "linesPeriods", "linePeriods", "lineCrowdingDetail", "lineAccount", "lineHeld", "lineDelays", "lineFollowSegments", "lineWaits", "lineMarks",
@@ -4578,6 +4712,27 @@ index 815a5d7..099cb44 100644
    "flyover", "blueprintQuote", "blueprintPieces", "movePlanGroups", "constructCost"]);
  const POLL_REST = 2;
  const POLL_REST_MAX_MS = 3000;
+@@ -253,6 +254,10 @@ export function postModded(why: string[]) {
+   moddedWhy = why;
+   current?.post({ kind: "modded", why });
+ }
++/** MOD (memory guard): autosave at the next quiet moment (memory is short, or the tab hid) */
++export function saveSoon() {
++  current?.post({ kind: "saveSoon" });
++}
+ /** T-1822: keep the Getting started card's progress in the save. */
+ export function saveGuide(guide: GuideSave) {
+   current?.post({ kind: "guide", guide });
+@@ -1261,6 +1266,9 @@ export class ClockClient {
+       case "unsaved":
+         askBeforeLeaving(msg.on);
+         break;
++      case "wasmMem":
++        clockWasmBytes.value = msg.bytes; // MOD (memory guard)
++        break;
+       case "copied":
+         resolveCopy(msg.seq, { ok: msg.ok, left: msg.left, why: msg.why });
+         break;
 diff --git a/trainworld/app/src/workers/clockDemand.ts b/trainworld/app/src/workers/clockDemand.ts
 index 4167dca..479b9cb 100644
 --- a/trainworld/app/src/workers/clockDemand.ts
@@ -4677,6 +4832,18 @@ index 6c035af..a6093d9 100644
      case "stationOnly":
        return { r: a.set_station_only(op.line, op.station, op.run, op.kind) };
      case "stopPick":
+diff --git a/trainworld/app/src/workers/clockFollowUpOrder.ts b/trainworld/app/src/workers/clockFollowUpOrder.ts
+index 6441925..bbddb49 100644
+--- a/trainworld/app/src/workers/clockFollowUpOrder.ts
++++ b/trainworld/app/src/workers/clockFollowUpOrder.ts
+@@ -84,6 +84,7 @@ export const CLOCK_MSG_CLASS: { readonly [K in ToClock["kind"]]: MsgClassifier<K
+   sandbox: "flush",
+   modded: "flush",
+   guide: "flush",
++  saveSoon: "pass", // MOD (memory guard)
+   home: "flush",
+   legacyAsked: "flush",
+   wholeState: "flush",
 diff --git a/trainworld/app/src/workers/clockMain.ts b/trainworld/app/src/workers/clockMain.ts
 index f1e9ba1..0c16bb2 100644
 --- a/trainworld/app/src/workers/clockMain.ts
@@ -4902,6 +5069,50 @@ index 5a90a3e..d2d3412 100644
    const headers: Record<string, string> = { Authorization: "Bearer " + ctx.token }; // i18n-ignore
    let payload: BodyInit | undefined;
    if (body instanceof FormData) payload = body;
+diff --git a/trainworld/app/src/workers/demand.worker.ts b/trainworld/app/src/workers/demand.worker.ts
+index 87c514f..6284101 100644
+--- a/trainworld/app/src/workers/demand.worker.ts
++++ b/trainworld/app/src/workers/demand.worker.ts
+@@ -20,7 +20,7 @@
+ // T-301: `close` frees packs (and the market) the page no longer needs; one the solve in hand
+ // covers goes when that solve ends.
+ 
+-import init, { airport_visitors, day_factors, demand_periods, everyday_warm_up, set_heap_step, wasm_memory_bytes } from "../wasm/demand/sim"; // demand only (T-051)
++import init, { airport_visitors, day_factors, demand_periods, everyday_warm_up, set_heap_limit, set_heap_step, wasm_memory_bytes } from "../wasm/demand/sim"; // demand only (T-051)
+ import demandWasmUrl from "../wasm/demand/sim_bg.wasm?url";
+ import { loadAttractions, setAttractions } from "../game/attractions";
+ import { initWasm, initWasmWithMax } from "./wasmInit";
+@@ -42,6 +42,9 @@ function startRough() {
+   if (state.pending?.only && state.started && !state.busy && !dead && roughReady(state.pending)) void run();
+ }
+ 
++/** MOD (memory guard): the page's limit on this worker's memory (0: none), and whether the WASM is up to take it */
++let heapLimit = 0, wasmUp = false;
++
+ onmessage = (e: MessageEvent<ToDemand>) => {
+   const msg = e.data;
+   if (dead) return;
+@@ -57,6 +60,9 @@ onmessage = (e: MessageEvent<ToDemand>) => {
+         ]);
+         state.attractions = rows;
+         if (msg.heapStep) set_heap_step(msg.heapStep);
++        // MOD (memory guard): a limit the page set before the WASM was up
++        wasmUp = true;
++        if (heapLimit > 0) set_heap_limit(heapLimit);
+         const t1 = performance.now();
+         state.aux = !!msg.aux;
+         state.bareToo = !!msg.bareToo;
+@@ -168,6 +174,10 @@ onmessage = (e: MessageEvent<ToDemand>) => {
+   } else if (msg.kind === "attractions") {
+     setAttractions(msg.rows);
+     attractionsArrive(msg.rows);
++  } else if (msg.kind === "heapLimit") {
++    // MOD (memory guard): the most this worker's memory may grow to, which the page keeps short of the tab's limit
++    heapLimit = msg.bytes;
++    if (wasmUp) set_heap_limit(heapLimit);
+   } else if (msg.kind === "debugPanic") {
+     if (!import.meta.env.DEV) return;
+     state.oomPanic = !!msg.oom;
 diff --git a/trainworld/app/src/workers/demandAside.ts b/trainworld/app/src/workers/demandAside.ts
 index 5730c86..435884f 100644
 --- a/trainworld/app/src/workers/demandAside.ts
@@ -4932,15 +5143,17 @@ index 5730c86..435884f 100644
      const n = Math.max(1, Math.min(this.h.computeN, Number(new URLSearchParams(location.search).get("focusWorkers")) || FOCUS_WORKERS));
      this.fpool = new FocusPool(n, Array.from({ length: n }, (_, i) => periodsOfWorker(i, n)), {
 diff --git a/trainworld/app/src/workers/demandClient.ts b/trainworld/app/src/workers/demandClient.ts
-index a3e2b86..92daea2 100644
+index a3e2b86..03f61fa 100644
 --- a/trainworld/app/src/workers/demandClient.ts
 +++ b/trainworld/app/src/workers/demandClient.ts
-@@ -764,6 +764,8 @@ export function demandWorkersWasmMB(): { solving: number[]; aux: number } | null
+@@ -764,6 +764,10 @@ export function demandWorkersWasmMB(): { solving: number[]; aux: number } | null
    return { solving: m.filter((x) => !x.aux).map((x) => x.wasm), aux: m.filter((x) => x.aux).reduce((a, x) => a + x.wasm, 0) };
  }
  export const coresEstimate = (n: number): CoresEstimate | null => client?.memCtrl.coresEstimate(n) ?? null;
 +/** MOD (memory guard): give back what the pool can while memory is short (`DemandClientMemory.relieve`) */
 +export const relieveDemandMemory = (hard: boolean) => client?.memCtrl.relieve(hard);
++/** MOD (memory guard): how far the demand workers may grow in all, bytes (null: no limit of the page's) */
++export const limitDemandMemory = (room: number | null) => client?.memCtrl.setHeapLimits(room);
  /** the solving workers running now, null before the pool starts */
  export const coresRunning = (): number | null => client?.running() ?? null;
  /** the solving workers running when memory holds the pool below what Auto or the player's pick asked for, else null */
@@ -4976,26 +5189,29 @@ index 9832cb5..03958ca 100644
      ...(apart.length ? { apart: apart.map(([a, b]) => [String(a), String(b)] as [string, string]) } : {}),
      ...(alone.length ? { alone } : {}),
 diff --git a/trainworld/app/src/workers/demandClientMemory.ts b/trainworld/app/src/workers/demandClientMemory.ts
-index 84d0ca5..0ddcb4e 100644
+index 84d0ca5..dfc3338 100644
 --- a/trainworld/app/src/workers/demandClientMemory.ts
 +++ b/trainworld/app/src/workers/demandClientMemory.ts
-@@ -8,6 +8,7 @@ import { postAttractions } from "./demandAttractions";
+@@ -8,6 +8,9 @@ import { postAttractions } from "./demandAttractions";
  import { demandMaxMemory, heapStep, memBudget } from "./deviceMemory";
  import { SUM_FLAGS } from "./exactSum";
  import { liveBytes, outsideWasmBytes } from "./liveMemory";
-+import { memoryTight, noteMemoryFailure } from "./memoryPressure";
++import { memoryTight, noteMemoryFailure, workerOutOfMemory } from "./memoryPressure";
++/** MOD (memory guard): the least room a worker's limit leaves it, and the step limits move by (`setHeapLimits`) */
++const LIMIT_FLOOR = 48 * 2 ** 20, LIMIT_STEP = 16 * 2 ** 20, LIMIT_NEED = 1.15;
  import { isMemoryFailure } from "../game/loadText";
  import { AWAY_MAX_WAIT_MS, AWAY_PAST_BUDGET, AWAY_SMALL_BUDGET, awayIn } from "../game/playerAway";
  import { gameLoadArmed, gameWait, memoryResolve, noteLoadWorkers } from "../game/loading";
-@@ -196,6 +197,7 @@ export class DemandClientMemory {
+@@ -196,6 +199,8 @@ export class DemandClientMemory {
      if (this.h.failed) return;
      demandNote("worker-restart", { worker: i, planned, download, why }); // T-4206
      if (!planned) this.lastTrouble = `worker ${i}${download ? " download" : ""}: ${why}`; // i18n-ignore
 +    if (!planned && !download && isMemoryFailure(why) && !gameLoadArmed()) noteMemoryFailure(); // MOD (memory guard): the game pauses
++    if (isMemoryFailure(why)) workerOutOfMemory.value = performance.now(); // MOD (memory guard): its limits rest
      if (!planned && !download && this.h.computeN > 1 && isMemoryFailure(why)) return this.memoryShort(i, why);
      const panicked = [...this.respawn.values()].some((r) => !r.planned && !this.respawnTrusted(r));
      if (!planned && !download && (panicked || this.respawns >= MAX_RESPAWNS)) return this.h.fail(`worker ${i}: ${why}`); // i18n-ignore
-@@ -363,9 +365,9 @@ export class DemandClientMemory {
+@@ -363,9 +368,9 @@ export class DemandClientMemory {
     * the replacements reopen what the workers held and the newest network is solved again; the figures shown stay),
     * which gives back all they held while the replacements start, the moment the save is tried again. Half the
     * solving workers go for the tab's session, as when a worker itself runs out (T-2867). */
@@ -5007,7 +5223,7 @@ index 84d0ca5..0ddcb4e 100644
      this.h.asides.endFocus();
      this.h.asides.endAside();
      this.h.queries.endQueries();
-@@ -373,7 +375,7 @@ export class DemandClientMemory {
+@@ -373,7 +378,7 @@ export class DemandClientMemory {
        const n = Math.floor(this.h.computeN / 2);
        this.poolN = Math.min(this.poolN, n);
        rememberPoolCap(n);
@@ -5016,7 +5232,7 @@ index 84d0ca5..0ddcb4e 100644
      }
      if (this.h.holding) {
        const { room, totalRoom } = this.planRoom(this.h.computeN);
-@@ -391,6 +393,18 @@ export class DemandClientMemory {
+@@ -391,6 +396,41 @@ export class DemandClientMemory {
      if (demandView.peek()?.final) memoryResolve.value = true;
    }
  
@@ -5032,10 +5248,33 @@ index 84d0ca5..0ddcb4e 100644
 +    this.memSoon(1000);
 +  }
 +
++  /** MOD (memory guard): the limit last sent to each worker, bytes (0: none) */
++  private limits = new WeakMap<Worker, number>();
++  /** MOD (memory guard): let the workers grow by `room` bytes in all from what they hold now (each at least
++   * LIMIT_FLOOR, so a worker can still open a zone or answer a question, and never under LIMIT_NEED of what it needs for
++   * what it holds and a solve, so its usual work goes on), or without a limit of the page's when null.
++   * A worker that would grow past it fails as out of memory, alone: the page replaces it with less, where the browser
++   * would kill the tab. Sent only on a change of LIMIT_STEP or more. */
++  setHeapLimits(room: number | null) {
++    const ws = this.h.workers;
++    if (!ws.length || this.h.failed) return;
++    // (none while a worker is replaced or the pool opens: a worker reopening what it held grows to it first)
++    const settled = this.h.status === "ready" && !this.respawn.size && this.allReady() && !this.h.bars.job;
++    const each = room === null || !settled ? 0 : Math.max(LIMIT_FLOOR, room / ws.length);
++    ws.forEach((w, i) => {
++      const held = this.mem[i]?.wasm ?? 0, need = this.needOf(i);
++      const want = each === 0 || held === 0 || need === null ? 0 : Math.ceil(Math.max(held + each, need * LIMIT_NEED) / LIMIT_STEP) * LIMIT_STEP;
++      const was = this.limits.get(w) ?? 0;
++      if (want === was || (want && was && Math.abs(want - was) < LIMIT_STEP)) return;
++      this.limits.set(w, want);
++      w.postMessage({ kind: "heapLimit", bytes: want } satisfies ToDemand);
++    });
++  }
++
    /** T-3757: the page outside the demand workers' WASM where it cannot be measured, which grows with the network: on a
     * 7,000-station save about 5 GB, far over MEM_OTHER, so a pool of more cores ran past the budget */
    private otherGuess(): number {
-@@ -438,7 +452,7 @@ export class DemandClientMemory {
+@@ -438,7 +478,7 @@ export class DemandClientMemory {
     * budget, the line the pool grows to. The share of the solving workers (`SOLVING_SHARE`) is not asked: it sizes the
     * pool by need, which a restart does not change. */
    memShort(): boolean {
@@ -5044,7 +5283,7 @@ index 84d0ca5..0ddcb4e 100644
    }
    /** what `memShort` counts the page as holding: the rest of the page, and each worker's WASM and JS */
    memHeld(): number {
-@@ -524,7 +538,7 @@ export class DemandClientMemory {
+@@ -524,7 +564,7 @@ export class DemandClientMemory {
      const now = performance.now();
      this.waitSince ??= now;
      const left = this.waitSince + AWAY_MAX_WAIT_MS - now;
@@ -5053,7 +5292,7 @@ index 84d0ca5..0ddcb4e 100644
      return Math.min(awayIn(), left);
    }
  
-@@ -539,7 +553,7 @@ export class DemandClientMemory {
+@@ -539,7 +579,7 @@ export class DemandClientMemory {
     * of `capPool`'s two limits. Once solved, even a grown pool shrinks only on an out-of-memory failure. */
    private growTo(restarting: Set<number>): number {
      const n0 = this.h.computeN, max = Math.min(this.poolN, poolSize(this.picked));
@@ -5151,7 +5390,7 @@ index e5c2037..dea3ec5 100644
      ...(lines.some((l) => l.tram) ? { tram: Uint8Array.from(lines, (l) => (l.tram ? 1 : 0)) } : {}),
      ...(street.size ? { streetStops: Uint8Array.from(lines.flatMap((l) => l.stops.map((s) => (street.has(s) ? 1 : 0)))) } : {}),
 diff --git a/trainworld/app/src/workers/demandProtocol.ts b/trainworld/app/src/workers/demandProtocol.ts
-index b1ab390..b7d2c74 100644
+index b1ab390..765e592 100644
 --- a/trainworld/app/src/workers/demandProtocol.ts
 +++ b/trainworld/app/src/workers/demandProtocol.ts
 @@ -115,6 +115,8 @@ export interface DemandNetwork {
@@ -5163,6 +5402,28 @@ index b1ab390..b7d2c74 100644
    /** T-2926 (`DemandApi.set_tram_lines`): 1 for each tram line, 0 for the rest; absent with none */
    tram?: Uint8Array;
    /** T-4041 (`set_stairs`): per stop (as `stops`), 1 at a tram stop on the street, where a trip pays no boarding cost; absent with none */
+@@ -348,6 +350,8 @@ export type ToDemand =
+   /** T-1174, dev server only (`twDemand.client.debugPanic`): make this worker's WASM panic, `now`
+    * or in the running solve's next step */
+   | { kind: "debugPanic"; when: "now" | "solve" | "stall"; oom?: boolean }
++  /** MOD (memory guard): the most the worker's WASM memory may grow to from now on, bytes (0: no limit of the page's) */
++  | { kind: "heapLimit"; bytes: number }
+   /** T-4696, T-3160: the world's attractions as typed columns (`init`'s `attractionsFollow`) */
+   | { kind: "attractions"; rows: AttractionPoints }
+   /** T-1205: the pool has shrunk: this worker's periods from now on (`init`'s `periods`, `groups`) */
+diff --git a/trainworld/app/src/workers/demandWorkerState.ts b/trainworld/app/src/workers/demandWorkerState.ts
+index 971e1b1..b036996 100644
+--- a/trainworld/app/src/workers/demandWorkerState.ts
++++ b/trainworld/app/src/workers/demandWorkerState.ts
+@@ -10,7 +10,7 @@ import { cellBox, type Box, type Cluster, type PopView } from "./demandClusters"
+ import { ShownPop, type SnapFares } from "./demandShown";
+ 
+ export type SolveJob = Extract<ToDemand, { kind: "solve" }>;
+-export type Query = Exclude<ToDemand, { kind: "init" | "open" | "solve" | "go" | "whole" | "endLocal" | "close" | "corridorsAgain" | "rows" | "debugPanic" | "attractions" | "periods" | "first" | "view" | "loads" | "zones" | "facts" | "aside" }>;
++export type Query = Exclude<ToDemand, { kind: "init" | "open" | "solve" | "go" | "whole" | "endLocal" | "close" | "corridorsAgain" | "rows" | "debugPanic" | "attractions" | "periods" | "first" | "view" | "loads" | "zones" | "facts" | "aside" | "heapLimit" }>; // (MOD: heapLimit)
+ 
+ /** Mutable worker-wide state shared across demandWorker*.ts modules. */
+ export const state = {
 diff --git a/trainworld/app/src/workers/demandWorkerTools.ts b/trainworld/app/src/workers/demandWorkerTools.ts
 index 00c9633..81ee6c2 100644
 --- a/trainworld/app/src/workers/demandWorkerTools.ts
@@ -5542,10 +5803,10 @@ index 0000000..804d35c
 +}
 diff --git a/trainworld/app/src/workers/memoryPressure.ts b/trainworld/app/src/workers/memoryPressure.ts
 new file mode 100644
-index 0000000..fc8e03a
+index 0000000..e42755a
 --- /dev/null
 +++ b/trainworld/app/src/workers/memoryPressure.ts
-@@ -0,0 +1,16 @@
+@@ -0,0 +1,20 @@
 +// MOD (memory guard): how short of memory the page is, as game/memoryGuard.ts judges it, for the parts that hold back
 +// while it is short: the demand pool's side jobs, growth and slack (workers/demandClientMemory.ts, demandAside.ts), the
 +// zones refined for being looked at (demandLodState.ts) and the map's tile cache (map/tileCache.ts). No imports, so any
@@ -5557,8 +5818,12 @@ index 0000000..fc8e03a
 +export const memoryLevel = signal<0 | 1 | 2>(0);
 +/** memory is tight or worse: hold back what is not needed */
 +export const memoryTight = (): boolean => memoryLevel.peek() >= 1;
++/** the clock worker's WASM memory, bytes (0 before it has said) */
++export const clockWasmBytes = signal(0);
 +/** performance.now() of the last time a demand worker ran out of memory while playing, 0 before */
 +export const memoryFailedAt = signal(0);
++/** performance.now() of the last time a demand worker ran out of memory at all (a load's or a planned restart's too) */
++export const workerOutOfMemory = signal(0);
 +export function noteMemoryFailure() {
 +  memoryFailedAt.value = performance.now();
 +}
@@ -5584,7 +5849,7 @@ index e0bc8dc..8dac31b 100644
    brt?: boolean;
    /** T-2926: a line on tram track (`DemandApi.set_tram_lines`) */
 diff --git a/trainworld/app/src/workers/protocolEdits.ts b/trainworld/app/src/workers/protocolEdits.ts
-index 95ed00b..9671f4e 100644
+index 95ed00b..78c6ef7 100644
 --- a/trainworld/app/src/workers/protocolEdits.ts
 +++ b/trainworld/app/src/workers/protocolEdits.ts
 @@ -151,6 +151,7 @@ export type EditOp =
@@ -5641,7 +5906,16 @@ index 95ed00b..9671f4e 100644
    /** T-3028: the fare multiplier on bus lines; T-3915: on BRT lines with `brt` */
    | { op: "fareBus"; mul: number; brt?: true }
    /** T-3567: line `line`'s own fare multiplier, 0 to 3 (1: none); refused for a line that is gone */
-@@ -604,7 +614,7 @@ export type ToClock =
+@@ -562,6 +572,8 @@ export type ToClock =
+   /** T-3420: the line ids the player hid on the map; outside the undo history */
+   | { kind: "hideLines"; lines: string[] }
+   | { kind: "saveSlot"; action: "refresh" | "save" | "create" | "open" | "rename" | "delete"; key?: string; name?: string }
++  /** MOD (memory guard): autosave at the next quiet moment, not at the next period (memory is short, or the tab hid) */
++  | { kind: "saveSoon" }
+   /** inspector queries (T-031), answered with "answer": a junction's moves
+    * (`TrackApi.junction_info`), where a line waits at a demand level (`line_delays`), a blueprint
+    * stretch's PIs with their curves (`edge_pis`, T-064), a flyover's price (`[US$M]`, T-080), or
+@@ -604,7 +616,7 @@ export type ToClock =
          | { what: "lineProfile"; line: number }
          | { what: "lineRelated"; line: number }
          | { what: "lineTrips"; line: number; t0: number; t1: number }
@@ -5651,7 +5925,7 @@ index 95ed00b..9671f4e 100644
          | { what: "stationDepCounts"; nodes: number[]; t0: number; t1: number }
          | { what: "stationWait"; line: number; node: number; q: number }
 diff --git a/trainworld/app/src/workers/protocolState.ts b/trainworld/app/src/workers/protocolState.ts
-index 6eed3bf..91b2ee2 100644
+index 6eed3bf..3cef423 100644
 --- a/trainworld/app/src/workers/protocolState.ts
 +++ b/trainworld/app/src/workers/protocolState.ts
 @@ -101,6 +101,11 @@ export interface MoneyState {
@@ -5705,6 +5979,15 @@ index 6eed3bf..91b2ee2 100644
  }
  
  /** T-5473: a piece's rails (`rail_polylines`, world units, x, y, height each, a to b): per track in id order (`offsets`'
+@@ -983,6 +997,8 @@ export type FromClock =
+   | { kind: "savedByHand"; at?: number; error?: string }
+   /** T-1826: the player changed the game while nothing can write it (the page asks before closing) */
+   | { kind: "unsaved"; on: boolean }
++  /** MOD (memory guard): the clock worker's WASM memory, bytes, sent when it changes */
++  | { kind: "wasmMem"; bytes: number }
+   /** `backups`: the active slot's (T-744), newest first */
+   /** `viewing` (T-3257): the game in hand is a network viewed from Community, in no slot: its card, `key` "" */
+   /** `game` (T-3734): the game `active` holds, as `loaded`'s `game`; during a load into another slot still the game
 diff --git a/trainworld/app/src/workers/saveFile.ts b/trainworld/app/src/workers/saveFile.ts
 index ace188b..fa16da4 100644
 --- a/trainworld/app/src/workers/saveFile.ts
@@ -6125,6 +6408,52 @@ index fedb135..6f7f749 100644
              let m = at * mb;
              for l in legs.iter_mut() {
                  l.base_mul = m;
+diff --git a/trainworld/sim/src/heap.rs b/trainworld/sim/src/heap.rs
+index d9dc368..fa77fb4 100644
+--- a/trainworld/sim/src/heap.rs
++++ b/trainworld/sim/src/heap.rs
+@@ -37,6 +37,25 @@ pub fn set_heap_step(bytes: f64) {
+     MIN_PAGES.store((bytes.max(0.0) as usize).div_ceil(PAGE), Ordering::Relaxed);
+ }
+ 
++/// MOD (memory guard): the most pages the memory may grow to (0: as many as the browser gives). A demand worker the page
++/// sets it on fails a grow past it as one the browser refused (its allocation is the out-of-memory `last_panic` names),
++/// so a worker that would run the tab out of memory fails alone, which the page answers, before the browser kills the
++/// tab for it.
++static LIMIT_PAGES: AtomicUsize = AtomicUsize::new(0);
++
++/// MOD (memory guard): the most bytes the memory may grow to from now on (0 or less: no limit of its own). A memory
++/// already past it keeps what it has and grows no more.
++#[wasm_bindgen]
++pub fn set_heap_limit(bytes: f64) {
++    LIMIT_PAGES.store(if bytes > 0.0 { (bytes as usize / PAGE).max(1) } else { 0 }, Ordering::Relaxed);
++}
++
++/// MOD (memory guard): the memory's size now, bytes
++#[wasm_bindgen]
++pub fn heap_bytes() -> f64 {
++    (wasm32::memory_size(0) * PAGE) as f64
++}
++
+ /// dlmalloc's system side: each grow is at least `min` pages, or `1/frac` of the memory once that
+ /// is more (`frac` 0: no share), so a growing heap grows the memory a few dozen times in all.
+ pub struct Grow {
+@@ -59,6 +78,15 @@ impl Grow {
+     fn grow(&self, size: usize, pages: usize) -> (*mut u8, usize, u32) {
+         let need = size.div_ceil(PAGE);
+         let mut got = pages.max(need);
++        // MOD (memory guard): not past the page's limit; what the request needs, if only that fits
++        let limit = LIMIT_PAGES.load(Ordering::Relaxed);
++        if limit > 0 {
++            let now = wasm32::memory_size(0);
++            if now + need > limit {
++                return (ptr::null_mut(), 0, 0);
++            }
++            got = got.min(limit - now);
++        }
+         let mut prev = wasm32::memory_grow(0, got);
+         if prev == usize::MAX && got > need {
+             got = need;
 diff --git a/trainworld/sim/src/shared/mod.rs b/trainworld/sim/src/shared/mod.rs
 index f9ed327..3fa37d0 100644
 --- a/trainworld/sim/src/shared/mod.rs
