@@ -1,9 +1,9 @@
 diff --git a/MOD-custom-timetable.md b/MOD-custom-timetable.md
 new file mode 100644
-index 0000000..7c380e6
+index 0000000..7fa3598
 --- /dev/null
 +++ b/MOD-custom-timetable.md
-@@ -0,0 +1,233 @@
+@@ -0,0 +1,243 @@
 +# Pachimon mod（時刻表カスタマイズ・端末間同期・区間の収支・走行中の列車・飛行機・信号場・観光路線 ほか）
 +
 +路線の停車地を1つ選び、そこを発車する時刻を自由に入力すると、列車（バス・フェリーも）がその時刻ちょうどに発車するようになる mod です。時刻表は曜日・祝日ごとに最大7通り作れます。
@@ -141,6 +141,16 @@ index 0000000..7c380e6
 +    - 都市を開いている途中
 +    - ワーカーが落ちてから 2 分間
 +  - 上限は、ワーカーが今抱えている分と通常の計算に要る分の 1.15 倍の、大きいほうを下回りません。
++- **ゆっくり進める**：メモリを増やす作業を、1つずつ間をあけて進めます（`workers/memoryPressure.ts` の `memoryPaced`）。増えた分を見て手を打ってから次へ進むので、一気に増えてタブが落ちるのを防げます。
++  - 対象は次のとおりです。
++    - 需要の計算の開始と、計算の各ラウンド
++    - 都市・市場データのダウンロードと、それを開く作業
++    - ゲームの時計の速さ
++  - 予測が節約の線を超えると「ゆっくり」になります。間隔は 8 秒、ゲームの速さは最大 4 倍速です。
++  - 予測が節約と危険の中間を超えるか、メモリのために一時停止したときは「非常にゆっくり」になります。間隔は 30 秒、ゲームの速さは最大 1 倍速です。
++  - 読み込み中も同じです（読み込みには節約の段階がないため、ここで抑えます）。
++  - 待っている間に編集が重なったときは、最後の路線網だけを 1 回計算します。
++  - 見積もりが線の 93% を下回ると、元の速さに戻ります。
 +- **節約（tight）**：追加の計算と読み込みを抑え、すぐに保存します。上の「メモリ節約中」の表示は閉じられます。
 +  - 需要の補助計算（フォーカス・サイド計算）を止め、計算ワーカーも増やしません。
 +  - 見ている都市を詳しく計算し直すのをやめます。
@@ -230,7 +240,7 @@ index 0000000..7c380e6
 +  - `map/basemap.ts`, `ui/SettingsTab.tsx`, `game/ui.ts`, `main.ts`：赤色立体図、タッチ操作
 +  - `ui/ToolNotes.tsx`, `map/lineTool.ts`：「片方向」ボタン
 +  - `sim/src/track/net/cycle.rs`, `wasm/platforms.rs`, `wasm/timetable.rs`, `workers/clockSaveOpen.ts`：終点で折り返す向き
-+  - `game/memoryGuard.ts`（新規）, `workers/memoryPressure.ts`（新規）, `ui/MemoryGuardNote.tsx`（新規）, `workers/demandClientMemory.ts`, `workers/demandAside.ts`, `workers/demandLodState.ts`, `workers/demandClient.ts`, `map/tileCache.ts`, `map/mapView.ts`, `main.ts`：メモリ不足のときの自動抑制
++  - `game/memoryGuard.ts`（新規）, `workers/memoryPressure.ts`（新規）, `ui/MemoryGuardNote.tsx`（新規）, `workers/demandClientMemory.ts`, `workers/demandAside.ts`, `workers/demandLodState.ts`, `workers/demandClient.ts`, `workers/demandClientSolve.ts`, `workers/demandClientPacks.ts`, `game/clock.ts`, `map/tileCache.ts`, `map/mapView.ts`, `main.ts`：メモリ不足のときの自動抑制
 +  - `public/debug-overlay.js`（新規）, `index.html`：`?debug=1`
 +  - `i18n/messages/*.json`, `i18n/messages/ja.json`, `i18n/context.json`, `i18n/sources/ja.json`
 +
@@ -545,6 +555,44 @@ index 480e425..5b344d4 100644
    return { owned: m.fleetFerry, needed: m.boatsNeeded, price: m.boatPrice };
  }
  /** `boatStock` of a ferry line's own boat size, as [owned, needed, price]. */
+diff --git a/trainworld/app/src/game/clock.ts b/trainworld/app/src/game/clock.ts
+index 8962a35..1d49e85 100644
+--- a/trainworld/app/src/game/clock.ts
++++ b/trainworld/app/src/game/clock.ts
+@@ -48,10 +48,17 @@ class GameClock {
+   readonly custom = signal<number | null>(null);
+   /** T-1665: demand is still being worked out, so the clock runs no faster than DEMAND_CAP */
+   readonly capped = signal(false);
++  /** MOD (memory pace): the fastest memory allows, times normal speed (null: no cap) */
++  readonly memoryCap = signal<number | null>(null);
+   /** the speed the player chose, game seconds per wall second */
+   readonly chosenRate = computed(() => (this.custom.value ?? SPEEDS[this.speed.value] / SPEEDS[0]) * SPEEDS[0]);
+   /** the speed the clock runs at: the chosen one, or the cap while it applies */
+-  readonly rateNow = computed(() => (this.capped.value ? Math.min(this.chosenRate.value, DEMAND_CAP * SPEEDS[0]) : this.chosenRate.value));
++  readonly rateNow = computed(() => {
++    const r = this.capped.value ? Math.min(this.chosenRate.value, DEMAND_CAP * SPEEDS[0]) : this.chosenRate.value;
++    // MOD (memory pace): no faster than memory allows while it is short
++    const cap = this.memoryCap.value;
++    return cap === null ? r : Math.min(r, cap * SPEEDS[0]);
++  });
+   readonly running = signal(true);
+   /** absolute game minute of world time (game/localTime.ts) */
+   readonly minute: Signal<number>;
+@@ -155,6 +162,14 @@ class GameClock {
+     if (to !== at) this.setMultiple(SLIDER_STOPS[to]);
+   }
+ 
++  /** MOD (memory pace): apply or lift memory's cap (times normal speed) */
++  setMemoryCap(cap: number | null) {
++    if (cap === this.memoryCap.peek()) return;
++    this.reanchor();
++    this.memoryCap.value = cap;
++    this.changed();
++  }
++
+   /** T-1665: apply or lift the demand cap */
+   setCapped(on: boolean) {
+     if (on === this.capped.peek()) return;
 diff --git a/trainworld/app/src/game/fareCurve.ts b/trainworld/app/src/game/fareCurve.ts
 index afbf54e..471e89d 100644
 --- a/trainworld/app/src/game/fareCurve.ts
@@ -629,10 +677,10 @@ index ed77ddc..7fce0d1 100644
    inClickOrder(() => {
 diff --git a/trainworld/app/src/game/memoryGuard.ts b/trainworld/app/src/game/memoryGuard.ts
 new file mode 100644
-index 0000000..63775ef
+index 0000000..47f8371
 --- /dev/null
 +++ b/trainworld/app/src/game/memoryGuard.ts
-@@ -0,0 +1,209 @@
+@@ -0,0 +1,226 @@
 +// MOD (memory guard): keep a game from running the tab out of memory, which the browser answers by killing the tab (iOS
 +// reloads it; game/oomRetry.ts then opens the game again with less). Every second the tab's memory is estimated from
 +// what is measured (each demand worker's and the clock worker's WASM) and, off phones, from the fit Settings' Memory row shows (`liveBytes`), whichever is more; where it is heading, from
@@ -651,12 +699,12 @@ index 0000000..63775ef
 +import { signal } from "@preact/signals";
 +import { clock } from "./clock";
 +import { lastSaved } from "./money";
-+import { demandStopped, gameReady } from "./loading";
++import { demandStopped, gameLoadSeq, gameReady } from "./loading";
 +import { demandWorkersWasmMB, limitDemandMemory, relieveDemandMemory } from "../workers/demandClient";
 +import { saveSoon } from "../workers/clockClient";
 +import { liveBytes } from "../workers/liveMemory";
 +import { memBudget, tabLimited } from "../workers/deviceMemory";
-+import { clockWasmBytes, memoryFailedAt, memoryLevel, workerOutOfMemory } from "../workers/memoryPressure";
++import { clockWasmBytes, MEMORY_SPEED_CAP, memoryFailedAt, memoryLevel, memorySlow, workerOutOfMemory } from "../workers/memoryPressure";
 +
 +const GB = 2 ** 30, MB = 2 ** 20;
 +const CHECK_MS = 1000;
@@ -743,6 +791,14 @@ index 0000000..63775ef
 +  return dt >= 2000 && est > low.b ? est + ((est - low.b) / dt) * TREND_AHEAD_MS : est;
 +}
 +
++/** MOD (memory pace): how slowly the work that grows memory goes (`memoryPaced`), and the clock's speed with it */
++function setSlow(slow: 0 | 1 | 2, est: number | null) {
++  if (slow === memorySlow.peek()) return;
++  memorySlow.value = slow;
++  clock?.setMemoryCap(MEMORY_SPEED_CAP[slow]);
++  console.info(slow ? `memory guard: calculations and loading go ${slow === 2 ? "very " : ""}slowly, about ${est === null ? "?" : (est / GB).toFixed(2)} GB` : "memory guard: calculations and loading at their own pace again"); // i18n-ignore
++}
++
 +let lastSave = -Infinity;
 +/** the game saved at the next quiet moment, at most every `SAVE_GAP_MS` unless `now` */
 +function saveForMemory(now = false) {
@@ -774,11 +830,18 @@ index 0000000..63775ef
 +  // of memory, game/oomRetry.ts), but not for a while after one failed: the pause and the smaller pool answer that
 +  const play = gameReady.peek() && !demandStopped.peek();
 +  limitDemandMemory(play && est !== null && now - lastFailureSeen >= LIMIT_REST_MS ? Math.max(0, hard - est) : null);
++  const ahead = est === null ? null : heading(est, now), heap = heapShare();
++  const over = (e: number | null, line: number, heapLine: number) => (e !== null && e >= line) || (heap !== null && heap >= heapLine);
++  // MOD (memory pace): past the tight line the work that grows memory goes slowly, very slowly from halfway to the
++  // critical line or while paused for memory; a load too (it has no tight step of its own)
++  const mid = (tight + critical) / 2, was = memorySlow.peek();
++  const slow: 0 | 1 | 2 = est === null && heap === null ? 0
++    : pausedByGuard || over(ahead, mid, HEAP_CRITICAL) || (was === 2 && over(est, mid * EASE, HEAP_CRITICAL * EASE)) ? 2
++    : over(ahead, tight, HEAP_TIGHT) || (was >= 1 && over(est, tight * EASE, HEAP_TIGHT * EASE)) ? 1 : 0;
++  setSlow(slow, est);
 +  if (!play || !clock) return;
 +  // the player ran the game again (or paused it themselves after): the guard's pause is over
 +  if (pausedByGuard && clock.running.peek()) { pausedByGuard = false; if (memoryNote.peek()?.kind !== "tight") memoryNote.value = null; }
-+  const ahead = est === null ? null : heading(est, now), heap = heapShare();
-+  const over = (e: number | null, line: number, heapLine: number) => (e !== null && e >= line) || (heap !== null && heap >= heapLine);
 +  const failed = memoryFailedAt.peek();
 +  if (failed > lastFailure) { lastFailure = failed; return pause("failed", est); }
 +  // critical: there now, or heading past the hard line within seconds
@@ -816,9 +879,11 @@ index 0000000..63775ef
 +  started = true;
 +  setInterval(check, CHECK_MS);
 +  // for checks: the figures the guard goes by
-+  if (new URLSearchParams(location.search).has("debug")) (globalThis as { twMemoryGuard?: unknown }).twMemoryGuard = { tabBytes, measured, lines, clockWasm: () => clockWasmBytes.peek(), level: () => memoryLevel.peek(), saved: () => lastSaved.peek() };
++  if (new URLSearchParams(location.search).has("debug")) (globalThis as { twMemoryGuard?: unknown }).twMemoryGuard = { tabBytes, measured, lines, clockWasm: () => clockWasmBytes.peek(), level: () => memoryLevel.peek(), slow: () => memorySlow.peek(), saved: () => lastSaved.peek() };
 +  // another game: its own figures
 +  gameReady.subscribe((ready) => { if (!ready) { pausedByGuard = false; pausedAt = 0; seen.length = 0; memoryLevel.value = 0; memoryNote.value = null; } });
++  // (another game's load is judged afresh, from its own figures)
++  gameLoadSeq.subscribe(() => { seen.length = 0; setSlow(0, null); });
 +  // a worker out of memory pauses at once, not at the next check
 +  memoryFailedAt.subscribe((t) => { if (t) check(); });
 +  // (any worker failure for memory, a load's too, lifts the limits for a while)
@@ -1465,7 +1530,7 @@ index 6a0427e..02f15e9 100644
    "moneyTab.trains": "Züge",
    "moneyTab.tramCarTip": "Ein Straßenbahnwagen kostet {price}. Betriebskosten: {rule}. Straßenbahnlinien nutzen nur diese.",
 diff --git a/trainworld/app/src/i18n/messages/en.json b/trainworld/app/src/i18n/messages/en.json
-index 5d7a756..ce850a4 100644
+index 5d7a756..b4e1394 100644
 --- a/trainworld/app/src/i18n/messages/en.json
 +++ b/trainworld/app/src/i18n/messages/en.json
 @@ -1480,7 +1480,7 @@
@@ -1484,7 +1549,7 @@ index 5d7a756..ce850a4 100644
 +  "memoryGuard.failed": "The demand calculation ran out of memory, so the game is paused while it starts again with less. Run it on when you like, or save and reload to free all memory.",
 +  "memoryGuard.paused": "Memory was running short, so the game is paused and its calculations are freeing memory. It runs on by itself once there is room; save and reload to free all memory.",
 +  "memoryGuard.resume": "Run on",
-+  "memoryGuard.tight": "Saving memory: extra calculations and map loading are held back.",
++  "memoryGuard.tight": "Saving memory: calculations and loading go slowly, and the game's speed is held down, so the tab does not crash.",
    "modal.close": "Close",
    "modal.closeTip": "Close (Esc)",
    "modeBar.purposeErrands": "{share} leisure/errands",
@@ -1684,7 +1749,7 @@ index 045d5c2..a2b54b2 100644
    "moneyTab.trains": "Kereta",
    "moneyTab.tramCarTip": "Satu gerbong trem seharga {price}. Biaya operasi {rule}. Lini trem hanya memakai gerbong ini.",
 diff --git a/trainworld/app/src/i18n/messages/ja.json b/trainworld/app/src/i18n/messages/ja.json
-index 5b35149..4a1b45a 100644
+index 5b35149..a54fc7a 100644
 --- a/trainworld/app/src/i18n/messages/ja.json
 +++ b/trainworld/app/src/i18n/messages/ja.json
 @@ -1456,7 +1456,7 @@
@@ -1703,7 +1768,7 @@ index 5b35149..4a1b45a 100644
 +  "memoryGuard.failed": "需要の計算でメモリが足りなくなったため、一時停止して計算を軽くしてやり直しています。続けて遊ぶか、保存して再読み込みするとメモリがすべて空きます。",
 +  "memoryGuard.paused": "メモリが足りなくなりそうなため、一時停止して計算のメモリを整理しています。空きができると自動で再開します。保存して再読み込みするとメモリがすべて空きます。",
 +  "memoryGuard.resume": "再開",
-+  "memoryGuard.tight": "メモリ節約中：追加の計算と地図の読み込みを抑えています。",
++  "memoryGuard.tight": "メモリ節約中：クラッシュしないよう、計算と読み込みをゆっくり進め、ゲームの速さも抑えています。",
    "modal.close": "閉じる",
    "modal.closeTip": "閉じる（Esc）",
    "modeBar.purposeErrands": "{share} レジャー・用事",
@@ -1960,7 +2025,7 @@ index 4761477..468750d 100644
    "moneyTab.trains": "列車",
    "moneyTab.tramCarTip": "一節路面電車車廂要{price}。運行費用為{rule}。路面電車路線只用這種車廂。",
 diff --git a/trainworld/app/src/i18n/sources/ja.json b/trainworld/app/src/i18n/sources/ja.json
-index 773a770..9d0f093 100644
+index 773a770..6476b7c 100644
 --- a/trainworld/app/src/i18n/sources/ja.json
 +++ b/trainworld/app/src/i18n/sources/ja.json
 @@ -1647,6 +1647,10 @@
@@ -1970,7 +2035,7 @@ index 773a770..9d0f093 100644
 +  "memoryGuard.failed": "The demand calculation ran out of memory, so the game is paused while it starts again with less. Run it on when you like, or save and reload to free all memory.",
 +  "memoryGuard.paused": "Memory was running short, so the game is paused and its calculations are freeing memory. It runs on by itself once there is room; save and reload to free all memory.",
 +  "memoryGuard.resume": "Run on",
-+  "memoryGuard.tight": "Saving memory: extra calculations and map loading are held back.",
++  "memoryGuard.tight": "Saving memory: calculations and loading go slowly, and the game's speed is held down, so the tab does not crash.",
    "modal.close": "Close",
    "modal.closeTip": "Close (Esc)",
    "modeBar.purposeErrands": "{share} leisure/errands",
@@ -5143,10 +5208,54 @@ index 5730c86..435884f 100644
      const n = Math.max(1, Math.min(this.h.computeN, Number(new URLSearchParams(location.search).get("focusWorkers")) || FOCUS_WORKERS));
      this.fpool = new FocusPool(n, Array.from({ length: n }, (_, i) => periodsOfWorker(i, n)), {
 diff --git a/trainworld/app/src/workers/demandClient.ts b/trainworld/app/src/workers/demandClient.ts
-index a3e2b86..03f61fa 100644
+index a3e2b86..81b1208 100644
 --- a/trainworld/app/src/workers/demandClient.ts
 +++ b/trainworld/app/src/workers/demandClient.ts
-@@ -764,6 +764,10 @@ export function demandWorkersWasmMB(): { solving: number[]; aux: number } | null
+@@ -66,6 +66,7 @@ import {
+   loadFailed,
+   loadProgress,
+   lastStep,
++  markAlive,
+   memoryResolve,
+   onLoadStop,
+   onLoadStuck,
+@@ -76,6 +77,7 @@ import {
+   zoneLoads,
+ } from "../game/loading";
+ import { clock } from "../game/clock";
++import { memoryPaced, memorySlow } from "./memoryPressure";
+ import { nearbyZones, zonesLoadForView } from "../game/zones";
+ import { VIEW_SETTLE_MS } from "./demandLod";
+ import { DemandLod } from "./demandLodState";
+@@ -612,9 +614,26 @@ export class DemandClient {
+   private lastSnap: NetworkSnapshot | null = null;
+   /** a network waits for the border table (the table is in the service, and its cached result is kept under the save's key with the borders) */
+   private borderHeld = false;
++  /** MOD (memory pace): a network waiting for its turn while memory is short */
++  private pacedSnap: NetworkSnapshot | null = null;
+   /** A network from the clock worker (T-025). */
+-  submitNetwork(snap: NetworkSnapshot) {
++  submitNetwork(snap: NetworkSnapshot, paced = false) {
+     this.lastSnap = snap;
++    // MOD (memory pace): while memory is short a solve waits its turn (`memoryPaced`), the latest network for the ones
++    // that came meanwhile
++    if (!paced && memorySlow.peek() > 0 && !this.failed) {
++      const first = !this.pacedSnap;
++      this.pacedSnap = snap;
++      if (first) {
++        const stamp = gameStamp.peek(), seq = gameLoadSeq.peek(), armed = gameLoadArmed();
++        void memoryPaced(markAlive).then(() => {
++          const s = this.pacedSnap;
++          this.pacedSnap = null;
++          if (s && this.lastSnap === s && gameStamp.peek() === stamp && gameLoadSeq.peek() === seq && (armed || !gameLoadArmed())) this.submitNetwork(s, true);
++        });
++      }
++      return;
++    }
+     if (bordersPending.peek()) { this.borderHeld = true; return; }
+     this.borderHeld = false;
+     // T-6525: settle each station's zone before packing its fare scales into the service
+@@ -764,6 +783,10 @@ export function demandWorkersWasmMB(): { solving: number[]; aux: number } | null
    return { solving: m.filter((x) => !x.aux).map((x) => x.wasm), aux: m.filter((x) => x.aux).reduce((a, x) => a + x.wasm, 0) };
  }
  export const coresEstimate = (n: number): CoresEstimate | null => client?.memCtrl.coresEstimate(n) ?? null;
@@ -5301,6 +5410,45 @@ index 84d0ca5..dfc3338 100644
      const held = (i: number) => { const need = this.needOf(i); return need === null ? null : restarting.has(i) ? need : Math.max(need, this.mem[i]?.wasm ?? 0); };
      let per = 0, sum = 0;
      for (let i = 0; i < n0; i++) { const h = held(i); if (h === null) return n0; per = Math.max(per, h); sum += h; }
+diff --git a/trainworld/app/src/workers/demandClientPacks.ts b/trainworld/app/src/workers/demandClientPacks.ts
+index 19d9c05..af1c9c0 100644
+--- a/trainworld/app/src/workers/demandClientPacks.ts
++++ b/trainworld/app/src/workers/demandClientPacks.ts
+@@ -7,6 +7,7 @@ import { marketOff, selection, tool } from "../game/ui";
+ import { cityDemandViews, demandAskTurn, demandView, marketComing } from "../game/demand";
+ import { refusedWhy } from "../game/loadText";
+ import { demandIdle, gameLoadArmed, markAlive, markStep, startup, zoneFailures } from "../game/loading";
++import { memoryPaced } from "./memoryPressure";
+ import { marketZonesNear } from "./demandClusters";
+ import { citiesReached, footprintOf, loadFootprints, REACH_M, servedShare, zonesNearStations, type Footprint } from "./cityReach";
+ import { COARSE_SHARE, GB_PER_MTRIPS, LOD_COARSE } from "./demandLod";
+@@ -754,6 +755,7 @@ export class DemandClientPacks {
+     if (shared) return shared.then(([header, bin]) => [header, bin.slice()]);
+     const kept = this.kept.get(id);
+     if (kept) {
++      await memoryPaced(markAlive); // MOD (memory pace): a kept pack opens in turn too
+       const [header, packed, z] = kept;
+       return [header.slice(), z ? await unpackBin(packed, z) : packed.slice()];
+     }
+@@ -766,6 +768,8 @@ export class DemandClientPacks {
+   /** A city pack's header and .bin from the same build of it: the header is read again after the
+    * .bin and they are fetched again if it changed meanwhile (T-484: a pack rewritten mid-load). */
+   private async fetchPack(id: CityId): Promise<[Uint8Array, Uint8Array]> {
++    // MOD (memory pace): while memory is short, one pack at a time with a wait between (and so one open)
++    await memoryPaced(markAlive);
+     for (let attempt = 0; ; attempt++) {
+       // T-1533: the zone in view's pack ahead of the other downloads waiting for a connection
+       const high = id === activeCity.peek();
+@@ -1081,7 +1085,8 @@ export class DemandClientPacks {
+       const at = await detoursAt(id);
+       return at ? this.retried(async () => gunzip(new Uint8Array(await fetchBytes(dataUrl("market-zones.bin"), ...at)))) : new Uint8Array(0);
+     };
+-    return Promise.all([this.download(`${id}.market.json`), detours()]);
++    // MOD (memory pace): while memory is short, in turn with the city packs
++    return memoryPaced(markAlive).then(() => Promise.all([this.download(`${id}.market.json`), detours()]));
+   }
+ 
+   /** T-377: a zone's market pack, to every solving worker. */
 diff --git a/trainworld/app/src/workers/demandClientPublish.ts b/trainworld/app/src/workers/demandClientPublish.ts
 index 66026dd..89a372a 100644
 --- a/trainworld/app/src/workers/demandClientPublish.ts
@@ -5342,6 +5490,49 @@ index 66026dd..89a372a 100644
  
    clearRefreshTimer() {
      clearTimeout(this.refreshTimer);
+diff --git a/trainworld/app/src/workers/demandClientSolve.ts b/trainworld/app/src/workers/demandClientSolve.ts
+index 709c285..5baa772 100644
+--- a/trainworld/app/src/workers/demandClientSolve.ts
++++ b/trainworld/app/src/workers/demandClientSolve.ts
+@@ -16,6 +16,7 @@ import {
+ import { isMemoryFailure } from "../game/loadText";
+ import { demandRecovered } from "../game/crashCount";
+ import { markAlive, markStep, memoryResolve } from "../game/loading";
++import { memoryPaced, memorySlow } from "./memoryPressure";
+ import { loadPace } from "../game/loadBar";
+ import { PERIODS, periodsMatch } from "../game/periods";
+ import { perfOff } from "../perfFlags";
+@@ -75,6 +76,12 @@ export class DemandClientSolve {
+ 
+   constructor(private readonly h: DemandClient) {}
+ 
++  /** MOD (memory pace): the next round let go at once, or while memory is short in its turn (`memoryPaced`) */
++  private goPaced(go: () => void) {
++    if (memorySlow.peek() === 0) go();
++    else void memoryPaced(markAlive).then(() => { if (!this.h.failed) go(); });
++  }
++
+   /** T-4343: the quiet the loading card's watchdog allows while a solving worker is inside a period: a worker says
+    * nothing from a period's start to its result, and on a big save solved on one worker a period runs for minutes
+    * (past 8 on a 0.4.6 player's laptop), so a quiet that long is the work. UNIT_QUIET_SLACK times the longest period
+@@ -654,7 +661,7 @@ export class DemandClientSolve {
+       // (no step follows the last round: the views its steps started from go, the times stay for the log)
+       if (round >= ROUNDS && e.steps) e.steps.base = null;
+       if (round > 0) e.byRound[round - 1] = [];
+-      if (round < ROUNDS && s.ahead?.key === key) for (const w of this.h.workers.slice(0, this.h.computeN)) w.postMessage({ kind: "go", version: s.version, round: round + 1, group: 0 } satisfies ToDemand);
++      if (round < ROUNDS && s.ahead?.key === key) this.goPaced(() => { for (const w of this.h.workers.slice(0, this.h.computeN)) w.postMessage({ kind: "go", version: s.version, round: round + 1, group: 0 } satisfies ToDemand); });
+       if (round >= ROUNDS) e.at = performance.now();
+       this.h.pub.publishCluster(s, res as Result[], msg.cluster, round);
+       if (this.h.cache.cacheShown()) this.h.asides.retireFocus(); // (T-2533)
+@@ -679,7 +686,7 @@ export class DemandClientSolve {
+       // whose one solving worker holds it too, it goes ahead of the next round, not after the final
+       if (this.h.auxShared && s.showEstimates && !s.rough && round < ROUNDS) this.h.packs.closeCovered(s);
+       // T-327: every worker has the round, so the next may start
+-      if (round < ROUNDS) for (const w of this.h.workers.slice(0, this.h.computeN)) w.postMessage({ kind: "go", version: s.version, round: round + 1, group: s.ahead ? 1 : 0 } satisfies ToDemand);
++      if (round < ROUNDS) { const group = s.ahead ? 1 : 0; this.goPaced(() => { for (const w of this.h.workers.slice(0, this.h.computeN)) w.postMessage({ kind: "go", version: s.version, round: round + 1, group } satisfies ToDemand); }); }
+       this.h.pub.publish(s, round);
+       if (round === ROUNDS && !s.rough) { this.h.memCtrl.refreshing = false; memoryResolve.value = false; this.h.memCtrl.lastStir = performance.now(); this.h.memCtrl.memSoon(); void this.h.memCtrl.measurePage(); }
+       if (round > 0) got.byRound[round - 1] = []; // release previous typed-array snapshots
 diff --git a/trainworld/app/src/workers/demandClusters.ts b/trainworld/app/src/workers/demandClusters.ts
 index bfe1b9e..9e86d32 100644
 --- a/trainworld/app/src/workers/demandClusters.ts
@@ -5803,10 +5994,10 @@ index 0000000..804d35c
 +}
 diff --git a/trainworld/app/src/workers/memoryPressure.ts b/trainworld/app/src/workers/memoryPressure.ts
 new file mode 100644
-index 0000000..e42755a
+index 0000000..befbf03
 --- /dev/null
 +++ b/trainworld/app/src/workers/memoryPressure.ts
-@@ -0,0 +1,20 @@
+@@ -0,0 +1,52 @@
 +// MOD (memory guard): how short of memory the page is, as game/memoryGuard.ts judges it, for the parts that hold back
 +// while it is short: the demand pool's side jobs, growth and slack (workers/demandClientMemory.ts, demandAside.ts), the
 +// zones refined for being looked at (demandLodState.ts) and the map's tile cache (map/tileCache.ts). No imports, so any
@@ -5826,6 +6017,38 @@ index 0000000..e42755a
 +export const workerOutOfMemory = signal(0);
 +export function noteMemoryFailure() {
 +  memoryFailedAt.value = performance.now();
++}
++
++// MOD (memory pace): as memory nears its limit the work that grows it goes slowly, one piece at a time with a wait
++// between (game/memoryGuard.ts sets the level): the demand solves and their rounds (workers/demandClient.ts,
++// demandClientSolve.ts), the city and market pack downloads and so their opens (demandClientPacks.ts), and the game
++// clock's speed (game/clock.ts). Spread out, each step's growth is seen, and answered (workers given back, the game
++// paused), before the next comes; edits made meanwhile are solved as one.
++
++/** 0: work at its own pace; 1: slow; 2: very slow */
++export const memorySlow = signal<0 | 1 | 2>(0);
++/** the wait between two pieces of paced work, ms, by `memorySlow` */
++const PACE_GAP_MS = [0, 8_000, 30_000] as const;
++/** the fastest the game clock runs while slow, times normal speed, by `memorySlow` (null: no cap) */
++export const MEMORY_SPEED_CAP = [null, 4, 1] as const;
++let paceChain: Promise<void> = Promise.resolve();
++let lastPaced = -Infinity;
++/** Resolves when a piece of work may start: at once while memory has room, else in turn, each `PACE_GAP_MS` after the
++ * one before started (sooner if memory frees meanwhile). `alive` runs each second of the wait, for whatever watches a
++ * load for being stuck. */
++export function memoryPaced(alive?: () => void): Promise<void> {
++  if (memorySlow.peek() === 0) return Promise.resolve();
++  const turn = paceChain.then(async () => {
++    for (;;) {
++      const lv = memorySlow.peek();
++      if (lv === 0 || performance.now() - lastPaced >= PACE_GAP_MS[lv]) break;
++      alive?.();
++      await new Promise((r) => setTimeout(r, 1000));
++    }
++    lastPaced = performance.now();
++  });
++  paceChain = turn;
++  return turn;
 +}
 diff --git a/trainworld/app/src/workers/protocolDemand.ts b/trainworld/app/src/workers/protocolDemand.ts
 index e0bc8dc..8dac31b 100644
