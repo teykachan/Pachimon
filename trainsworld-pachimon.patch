@@ -1,9 +1,9 @@
 diff --git a/MOD-custom-timetable.md b/MOD-custom-timetable.md
 new file mode 100644
-index 0000000..7fa3598
+index 0000000..6bd0067
 --- /dev/null
 +++ b/MOD-custom-timetable.md
-@@ -0,0 +1,243 @@
+@@ -0,0 +1,263 @@
 +# Pachimon mod（時刻表カスタマイズ・端末間同期・区間の収支・走行中の列車・飛行機・信号場・観光路線 ほか）
 +
 +路線の停車地を1つ選び、そこを発車する時刻を自由に入力すると、列車（バス・フェリーも）がその時刻ちょうどに発車するようになる mod です。時刻表は曜日・祝日ごとに最大7通り作れます。
@@ -122,6 +122,20 @@ index 0000000..7fa3598
 +
 +- 路線のパネルの「乗車定員」で「座席制」を選ぶと、座席数までしか乗せません（指定席のように、座れない乗客は次の便を待ちます。`LSO1` ブロック）。
 +- バスの路線は「バスの大きさ」で「大型(座席)」（50席）、「小型(座席)」（10席）も選べます。立席はありません（`LBS1` ブロック）。
++- 座席制の路線は、必ず座れる分だけ乗車時間を短く感じます（1分を0.8分。60分乗れば12分、5分なら1分の差）。同じくらいの路線があれば、遠くまで乗る人ほど座席制を選びます（`SEATED_RIDE_WEIGHT`）。
++
++## 片方向運転
++
++鉄道の路線（環状線を除く）のパネルの「方向」で「（終点）方面のみ」を選ぶと、片方向だけ乗客を乗せる路線になります（`LOD1` ブロック）。
++
++- 行きは停車駅すべてに停まります。帰りは回送で、両端の駅にだけ停まり（途中の駅は通過）、誰も乗せません。
++- 停車駅やホームは行きの向きだけで決まります。停車駅の編集で片方向（Shift+クリック）の指定はできず、帰りの停車駅は自動で両端だけになります。
++- 「⇄」で向きを逆にします（停車駅を逆順にし、反対の終点方面のみになります）。
++- 回送は駅の時刻表や需要計算に出ません。単線区間の行き違いでは、帰りの回送も通常の列車と同じように扱います。
++
++## 最高速度の下限
++
++路線の最高速度、線路の区間ごとの制限速度は 20 km/h まで下げられます（本家は 40 km/h）。
 +
 +## メモリ不足のときの自動抑制
 +
@@ -224,6 +238,9 @@ index 0000000..7fa3598
 +  - `shared/mod.rs`, `track/upgrades.rs`, `service/build.rs`, `capacity.rs`, `net/stations.rs`, `wasm/upgrades.rs`：信号場（`SIGNAL`）
 +  - `save.rs`, `save/blocks/pachimon.rs`（新規）, `save/decode.rs`, `save-levels/PACHIMON-*.level`（新規）：mod のブロック（`LTT2`, `LSK1`, `LTR1`, `LSO1`, `LBS1`）と以前の Pachimon のセーブの読み込み
 +  - `wasm/timetable.rs`：観光路線・座席制・座席バス・停車駅のまとめ（`merge_side_mates`）
++  - `net.rs`, `net/edit.rs`, `net/store.rs`, `runs.rs`（`one_dir_runs`）, `service/build.rs`, `wasm/lines.rs`（`set_line_one_dir`）, `wasm/platforms.rs`, `wasm/service.rs`, `save/blocks/pachimon.rs`（`LOD1`）, `wasm/one_dir_tests.rs`（新規）：片方向運転
++  - `wasm/lines.rs`, `params.rs`：最高速度の下限 20 km/h
++  - `demand/network.rs`（`SEATED_RIDE_WEIGHT`）, `demand/kernel/search.rs`, `demand/api/service.rs`, `demand/api/setup.rs`, `demand/intercity/setup.rs`：座席制を長距離の利用者が選ぶ
 +  - `perdir.rs`, `wasm/lines.rs`：同じ駅の両方向の1線ホームを1つの停車駅に
 +  - `demand/kernel/search.rs`, `demand/trip.rs`：基本運賃の倍率の平均
 +- 画面（TypeScript, `trainworld/app/src/`）
@@ -236,6 +253,9 @@ index 0000000..7fa3598
 +  - `ferry/planeSky.ts`（新規）, `map/ferryDraw.ts`, `game/lineActions.ts`, `ui/BuildTab.tsx`, `ui/MoneyTab.tsx`, `game/boats.ts`, `game/fareCurve.ts`, `map/network.ts`, `workers/clock*.ts`, `workers/demand*.ts`：飛行機
 +  - `game/touristDemand.ts`（新規）, `ui/inspector/TouristRow.tsx`（新規）, `workers/demandClientPublish.ts`, `workers/demandClientCores.ts`：観光路線、座席制
 +  - `ui/inspector/BusInspector.tsx`, `game/vehicle.ts`：座席バス
++  - `ui/inspector/TouristRow.tsx`（`OneDirRow`）, `ui/inspector/LineInspector.tsx`, `workers/stateRows*.ts`, `workers/clockEdits.ts`, `workers/clockDemand.ts`, `map/stopMarkers.ts`, `ui/ToolNotes.tsx`, `game/touristDemand.ts`：片方向運転
++  - `workers/demandPack.ts`, `workers/demandCache.ts`, `workers/demandClientCores.ts`：座席制の路線を需要計算へ
++  - `ui/inspector/LineTopSpeed.tsx`, `game/pieceLimit.ts`：最高速度の下限
 +  - `workers/lineKeys.ts`（新規）, `workers/clockSaveOpen.ts`, `workers/saveFile.ts`, `game/sharedSave.ts`：以前の Pachimon のセーブ
 +  - `map/basemap.ts`, `ui/SettingsTab.tsx`, `game/ui.ts`, `main.ts`：赤色立体図、タッチ操作
 +  - `ui/ToolNotes.tsx`, `map/lineTool.ts`：「片方向」ボタン
@@ -907,6 +927,19 @@ index 0000000..47f8371
 +  tightClosed = true;
 +  if (memoryNote.peek()?.kind === "tight") memoryNote.value = null;
 +}
+diff --git a/trainworld/app/src/game/pieceLimit.ts b/trainworld/app/src/game/pieceLimit.ts
+index b9a0e68..1a4b3cb 100644
+--- a/trainworld/app/src/game/pieceLimit.ts
++++ b/trainworld/app/src/game/pieceLimit.ts
+@@ -1,7 +1,7 @@
+ // The speed limit stepper's step for pieces of track (T-3405, T-3525), kept free of imports so a Node check can run it.
+ 
+ export const LIMIT_STEP = 10;
+-export const LIMIT_MIN = 40;
++export const LIMIT_MIN = 20; // MOD: 20 km/h at the least (upstream 40)
+ 
+ /** The speed one step `d` (+1 or -1) asks of every piece, from what each runs at now (`speeds`: its limit, else its
+  * kind's top) and each one's top; null when no piece can move that way. All alike, the step is from their speed.
 diff --git a/trainworld/app/src/game/sharedSave.ts b/trainworld/app/src/game/sharedSave.ts
 index 9873344..6896e85 100644
 --- a/trainworld/app/src/game/sharedSave.ts
@@ -1001,10 +1034,10 @@ index cce3418..59262ab 100644
  type Parted = Map<number, { cuts: number[]; figs: StretchFigures[] }>;
 diff --git a/trainworld/app/src/game/touristDemand.ts b/trainworld/app/src/game/touristDemand.ts
 new file mode 100644
-index 0000000..be79e04
+index 0000000..ba5f90a
 --- /dev/null
 +++ b/trainworld/app/src/game/touristDemand.ts
-@@ -0,0 +1,250 @@
+@@ -0,0 +1,252 @@
 +// MOD (tourist line): the riders of tourist lines (`LineData::tourist`). The demand solve leaves a tourist line
 +// out (its trains are none to it, workers/demandClient.ts `serviceFromSnapshot`), so no commuter, errand or
 +// trip between cities rides one. Its riders are worked out here instead, as two kinds of tourists, each a
@@ -1039,6 +1072,8 @@ index 0000000..be79e04
 +  /** riding seconds, `hopS[run][period][hop]` */
 +  hopS: number[][][];
 +  tourist?: boolean;
++  /** MOD (one-direction line): run 1 goes back empty */
++  oneDir?: boolean;
 +}
 +export interface TourService {
 +  fare: { lines?: Record<string, number> };
@@ -1136,7 +1171,7 @@ index 0000000..be79e04
 +  }
 +  const hub = l.stops.map((id) => 1 + HUB_PER_LINE * (meets.get(placeOf(id)) ?? 0));
 +  // run 1 runs where its hops are all there
-+  const back = (l.hopS[1] ?? []).some((h) => h?.length === n - 1 && h.some((s) => s > 0));
++  const back = !l.oneDir && (l.hopS[1] ?? []).some((h) => h?.length === n - 1 && h.some((s) => s > 0));
 +  // the ride from stop 0, minutes, at midday (run 0)
 +  const hop0 = l.hopS[0]?.[1] ?? l.hopS[0]?.[0] ?? [];
 +  const at = [0];
@@ -1256,7 +1291,7 @@ index 0000000..be79e04
 +  return days.map((d, i) => (d.view ? { ...d, view: withTourists(svc, tour, { ...d.view, day: d.view.day ?? DEMAND_DAYS[i] }) } : d));
 +}
 diff --git a/trainworld/app/src/game/types.ts b/trainworld/app/src/game/types.ts
-index 861a952..781220c 100644
+index 861a952..520ad54 100644
 --- a/trainworld/app/src/game/types.ts
 +++ b/trainworld/app/src/game/types.ts
 @@ -247,6 +247,8 @@ export interface KeepInput {
@@ -1277,7 +1312,7 @@ index 861a952..781220c 100644
    /** T-5892: bitmask of runs whose trains stop at each stop where not both do (bit 0 run 0, bit 1 run 1,
     * `TrackApi::line_stop_runs`); absent means both */
    stopRuns?: Record<string, number>;
-@@ -376,6 +380,12 @@ export interface LineStats {
+@@ -376,6 +380,15 @@ export interface LineStats {
    limit: number;
    /** T-3758: its rides pay the distance fare where the game has fare zones; absent: zone fares */
    fareDist?: true;
@@ -1285,12 +1320,15 @@ index 861a952..781220c 100644
 +  tourist?: true;
 +  /** MOD (reserved seats): the line takes seated riders only, no more than it has seats */
 +  seatsOnly?: true;
++  /** MOD (one-direction line): its trains carry riders one way only, first stop to last (run 0), and go back empty
++   * (run 1), stopping at the two ends alone */
++  oneDir?: true;
 +  /** MOD (seated buses): a bus line's fixed seats, no standing: 10 (small bus) or 50 (large bus) */
 +  busSeats?: 10 | 50;
    /** T-3521: the line's weekends (`ClockLine.weekend`): its percent, 1 where its counts are set by
     * hand, then its whole trains on weekends, high, medium, low, then the headways stepped to in
     * seconds (0 none); absent: the weekdays' at 100% */
-@@ -583,3 +593,11 @@ export type Selection =
+@@ -583,3 +596,11 @@ export type Selection =
        /** T-885: the near end is a market place or 6 km zone too, rather than the focused zone's cells */
        near?: { place: number; gid: number } }
    | null;
@@ -1303,7 +1341,7 @@ index 861a952..781220c 100644
 +  pats: { days: number; out: number[]; back: number[] }[];
 +}
 diff --git a/trainworld/app/src/game/ui.ts b/trainworld/app/src/game/ui.ts
-index 4378fbc..e197a10 100644
+index 4378fbc..5452e5c 100644
 --- a/trainworld/app/src/game/ui.ts
 +++ b/trainworld/app/src/game/ui.ts
 @@ -123,6 +123,8 @@ export interface DisplaySettings {
@@ -1337,6 +1375,13 @@ index 4378fbc..e197a10 100644
  /** T-1899: the line whose first stops are being picked, from New line until its stop editing ends,
   * and the train type the stops last gave it: its clicks pick high-speed or ordinary trains by the
   * track and prefer stations no trains stop at. Null once the player sets the type by hand. */
+@@ -764,3 +770,6 @@ effect(() => {
+     /* storage blocked */
+   }
+ });
++
++// MOD (?debug=1): the selection, for checks from the console
++if (typeof location !== "undefined" && new URLSearchParams(location.search).has("debug")) (globalThis as { twSelection?: unknown }).twSelection = selection;
 diff --git a/trainworld/app/src/game/upgrades.ts b/trainworld/app/src/game/upgrades.ts
 index f5be054..3f97d12 100644
 --- a/trainworld/app/src/game/upgrades.ts
@@ -1352,7 +1397,7 @@ index f5be054..3f97d12 100644
  export interface UpgradeText {
    bit: number;
 diff --git a/trainworld/app/src/game/world.ts b/trainworld/app/src/game/world.ts
-index c87a7db..f8f26dc 100644
+index c87a7db..eb53aff 100644
 --- a/trainworld/app/src/game/world.ts
 +++ b/trainworld/app/src/game/world.ts
 @@ -771,7 +771,7 @@ export function setFareHsr(mul: number) {
@@ -1364,8 +1409,14 @@ index c87a7db..f8f26dc 100644
    return edit({ op: "fareFerry", mul, ...(boat !== 1 ? { boat } : {}) });
  }
  /** T-3028: the fare multiplier on bus lines; T-3915: on BRT lines with `brt`. */
+@@ -807,3 +807,5 @@ export const redo = () => edit({ op: "redo" }, true);
+ export const lineById = (id: LineId) => (world.value ? linesById(world.value).get(id) : undefined);
+ export const linesAt = (station: string) => (world.value ? linesAtMap(world.value).get(station) : undefined) ?? [];
+ 
++// MOD (?debug=1): the edits and the world, for checks from the console
++if (typeof location !== "undefined" && new URLSearchParams(location.search).has("debug")) (globalThis as { twWorld?: unknown }).twWorld = { edit, world };
 diff --git a/trainworld/app/src/i18n/context.json b/trainworld/app/src/i18n/context.json
-index 3c1f2e5..810fe39 100644
+index 3c1f2e5..c2a0bd1 100644
 --- a/trainworld/app/src/i18n/context.json
 +++ b/trainworld/app/src/i18n/context.json
 @@ -2210,6 +2210,8 @@
@@ -1377,7 +1428,7 @@ index 3c1f2e5..810fe39 100644
    "settingsTab.green": "Settings, Theme: the green colour theme.",
    "settingsTab.language": "Settings, Localization: the language picker's name, first line of the hover on its globe icon and the select's accessible name.",
    "settingsTab.languageAi": "Settings: second line of the hover on the language picker's globe icon, so players know the translations are machine-made.",
-@@ -3932,5 +3934,112 @@
+@@ -3932,5 +3934,117 @@
    "schedulePanel.removeTrain": "Button or action in Exact schedule mode to remove the selected train.",
    "schedulePanel.leaveExactAsk": "Confirmation prompt when switching away from Exact schedule mode.",
    "schedulePanel.dropTrainChanges": "Confirm button in the prompt when leaving Exact schedule mode.",
@@ -1489,7 +1540,12 @@ index 3c1f2e5..810fe39 100644
 +  "toolNotes.oneWayTap": "Hint shown while the One way button is on in the line tool: what the next tap does.",
 +  "lineInspector.stretchCrowding": "Heading in a rail line view: bars of how full the trains are on each stretch between stations.",
 +  "lineInspector.stretchPickHint": "Hint under the stretch crowding bars in a rail line view: clicking a bar shows that stretch's figures underneath.",
-+  "lineInspector.stretchPickTip": "Tooltip on the heading of the picked stretch's figures (riders a day, fares, running costs, upkeep) in a rail line view."
++  "lineInspector.stretchPickTip": "Tooltip on the heading of the picked stretch's figures (riders a day, fares, running costs, upkeep) in a rail line view.",
++  "lineInspector.oneDirLabel": "MOD: short label of the row choosing whether a line runs both ways or one way only (its trains go back empty)",
++  "lineInspector.oneDir": "Choice in a rail line view's Direction row: the trains carry riders one way only, towards the last stop {to} (a station name).",
++  "lineInspector.oneDirTip": "Hover on the one-way choice in a rail line view's Direction row. {from} and {to} are the first and last stops.",
++  "lineInspector.oneDirReverse": "Button in a rail line view's Direction row, shown while the line runs one way: turns the way it carries riders round.",
++  "lineInspector.oneDirReverseTip": "Hover on the Reverse button in a rail line view's Direction row. {to} is the first stop, which becomes the last."
  }
 diff --git a/trainworld/app/src/i18n/messages/ca.json b/trainworld/app/src/i18n/messages/ca.json
 index a6b7248..b79a39a 100644
@@ -1530,7 +1586,7 @@ index 6a0427e..02f15e9 100644
    "moneyTab.trains": "Züge",
    "moneyTab.tramCarTip": "Ein Straßenbahnwagen kostet {price}. Betriebskosten: {rule}. Straßenbahnlinien nutzen nur diese.",
 diff --git a/trainworld/app/src/i18n/messages/en.json b/trainworld/app/src/i18n/messages/en.json
-index 5d7a756..b4e1394 100644
+index 5d7a756..8748acd 100644
 --- a/trainworld/app/src/i18n/messages/en.json
 +++ b/trainworld/app/src/i18n/messages/en.json
 @@ -1480,7 +1480,7 @@
@@ -1577,7 +1633,7 @@ index 5d7a756..b4e1394 100644
    "settingsTab.green": "Green",
    "settingsTab.language": "Language",
    "settingsTab.languageAi": "Non-English text is translated by AI",
-@@ -3932,5 +3938,112 @@
+@@ -3932,5 +3938,117 @@
    "changelog.area.community": "Community",
    "changelog.area.performance": "Performance",
    "changelog.area.other": "Other",
@@ -1689,7 +1745,12 @@ index 5d7a756..b4e1394 100644
 +  "toolNotes.oneWayTap": "Tap a stop to serve it one way only (tap it again for both ways)",
 +  "lineInspector.stretchCrowding": "Crowding by stretch",
 +  "lineInspector.stretchPickHint": "Click a bar for that stretch's riders and money below",
-+  "lineInspector.stretchPickTip": "This line's riders on this stretch, and its own fares, running costs and share of upkeep there (on the day shown)"
++  "lineInspector.stretchPickTip": "This line's riders on this stretch, and its own fares, running costs and share of upkeep there (on the day shown)",
++  "lineInspector.oneDirLabel": "Way",
++  "lineInspector.oneDir": "{to} only",
++  "lineInspector.oneDirTip": "Riders are carried from {from} to {to} only. The trains go back empty, stopping nowhere but the two ends and taking nobody, so the stops and platforms are chosen for the one way.",
++  "lineInspector.oneDirReverse": "⇄ Reverse",
++  "lineInspector.oneDirReverseTip": "Carry riders towards {to} instead (the stops taken in the other order)"
  }
 diff --git a/trainworld/app/src/i18n/messages/es.json b/trainworld/app/src/i18n/messages/es.json
 index 4886ef5..6d21f3a 100644
@@ -1749,7 +1810,7 @@ index 045d5c2..a2b54b2 100644
    "moneyTab.trains": "Kereta",
    "moneyTab.tramCarTip": "Satu gerbong trem seharga {price}. Biaya operasi {rule}. Lini trem hanya memakai gerbong ini.",
 diff --git a/trainworld/app/src/i18n/messages/ja.json b/trainworld/app/src/i18n/messages/ja.json
-index 5b35149..a54fc7a 100644
+index 5b35149..5f43f78 100644
 --- a/trainworld/app/src/i18n/messages/ja.json
 +++ b/trainworld/app/src/i18n/messages/ja.json
 @@ -1456,7 +1456,7 @@
@@ -1796,7 +1857,7 @@ index 5b35149..a54fc7a 100644
    "settingsTab.scheme2": "2色",
    "settingsTab.scheme3": "3色",
    "settingsTab.schemeColorblind": "色覚対応",
-@@ -3932,5 +3938,112 @@
+@@ -3932,5 +3938,117 @@
    "changelog.area.community": "コミュニティ",
    "changelog.area.performance": "パフォーマンス",
    "changelog.area.other": "その他",
@@ -1908,7 +1969,12 @@ index 5b35149..a54fc7a 100644
 +  "toolNotes.oneWayTap": "片方向だけ停まる駅をタップ（もう一度タップで両方向に戻る）",
 +  "lineInspector.stretchCrowding": "駅間の混雑",
 +  "lineInspector.stretchPickHint": "棒をクリックすると、その区間の輸送人員と収支を下に表示します",
-+  "lineInspector.stretchPickTip": "この路線がこの区間で運ぶ乗客と、この路線の分の運賃収入・運行費・維持費（表示中の日）"
++  "lineInspector.stretchPickTip": "この路線がこの区間で運ぶ乗客と、この路線の分の運賃収入・運行費・維持費（表示中の日）",
++  "lineInspector.oneDirLabel": "方向",
++  "lineInspector.oneDir": "{to}方面のみ",
++  "lineInspector.oneDirTip": "{from}から{to}への向きだけ乗客を乗せます。帰りは回送で、両端以外の駅には停まらず、誰も乗せません。停車駅やホームは行きの向きだけで決まります。",
++  "lineInspector.oneDirReverse": "⇄ 逆向き",
++  "lineInspector.oneDirReverseTip": "{to}方面に乗客を乗せる向きに変えます（停車駅を逆順にします）"
  }
 diff --git a/trainworld/app/src/i18n/messages/ko.json b/trainworld/app/src/i18n/messages/ko.json
 index 477f3fe..928b973 100644
@@ -2025,7 +2091,7 @@ index 4761477..468750d 100644
    "moneyTab.trains": "列車",
    "moneyTab.tramCarTip": "一節路面電車車廂要{price}。運行費用為{rule}。路面電車路線只用這種車廂。",
 diff --git a/trainworld/app/src/i18n/sources/ja.json b/trainworld/app/src/i18n/sources/ja.json
-index 773a770..6476b7c 100644
+index 773a770..01cc99e 100644
 --- a/trainworld/app/src/i18n/sources/ja.json
 +++ b/trainworld/app/src/i18n/sources/ja.json
 @@ -1647,6 +1647,10 @@
@@ -2054,7 +2120,7 @@ index 773a770..6476b7c 100644
    "moneyTab.today": "Today",
    "moneyTab.trains": "Trains",
    "moneyTab.tramCarTip": "A tram car costs {price}. Running costs {rule}. Tram lines use only these.",
-@@ -3932,5 +3936,110 @@
+@@ -3932,5 +3936,115 @@
    "changelog.area.community": "Community",
    "changelog.area.performance": "Performance",
    "changelog.area.other": "Other",
@@ -2164,7 +2230,12 @@ index 773a770..6476b7c 100644
 +  "toolNotes.oneWayTap": "Tap a stop to serve it one way only (tap it again for both ways)",
 +  "lineInspector.stretchCrowding": "Crowding by stretch",
 +  "lineInspector.stretchPickHint": "Click a bar for that stretch's riders and money below",
-+  "lineInspector.stretchPickTip": "This line's riders on this stretch, and its own fares, running costs and share of upkeep there (on the day shown)"
++  "lineInspector.stretchPickTip": "This line's riders on this stretch, and its own fares, running costs and share of upkeep there (on the day shown)",
++  "lineInspector.oneDirLabel": "Way",
++  "lineInspector.oneDir": "{to} only",
++  "lineInspector.oneDirTip": "Riders are carried from {from} to {to} only. The trains go back empty, stopping nowhere but the two ends and taking nobody, so the stops and platforms are chosen for the one way.",
++  "lineInspector.oneDirReverse": "⇄ Reverse",
++  "lineInspector.oneDirReverseTip": "Carry riders towards {to} instead (the stops taken in the other order)"
  }
 diff --git a/trainworld/app/src/main.ts b/trainworld/app/src/main.ts
 index d0065c1..ba19e62 100644
@@ -2857,15 +2928,16 @@ index 2c803ea..958f629 100644
  
  /** T-4929: the track under the pointer a waypoint could go on: its piece, the track of it in `slot` (0 on single track) and
 diff --git a/trainworld/app/src/map/lineToolAhead.ts b/trainworld/app/src/map/lineToolAhead.ts
-index 7d20d42..ad70699 100644
+index 7d20d42..6c2d4ad 100644
 --- a/trainworld/app/src/map/lineToolAhead.ts
 +++ b/trainworld/app/src/map/lineToolAhead.ts
-@@ -160,6 +160,9 @@ export function lineGuess(op: EditOp): Show | null {
+@@ -160,6 +160,10 @@ export function lineGuess(op: EditOp): Show | null {
      case "lineOneWay": return fields(op.line, { oneWay: op.oneWay });
      case "lineExact": return fields(op.line, { exact: op.on });
      case "lineFareDist": return fields(op.line, { fareDist: op.dist });
 +    case "lineTourist": return fields(op.line, { tourist: op.on });
 +    case "lineSeatsOnly": return fields(op.line, { seatsOnly: op.on });
++    case "lineOneDir": return op.reverse ? null : fields(op.line, { oneDir: op.on });
 +    case "lineBusSeats": return fields(op.line, { busSeats: op.seats });
      default: return null;
    }
@@ -3048,6 +3120,38 @@ index 85829a0..ffb3a99 100644
    };
  }
  
+diff --git a/trainworld/app/src/map/stopMarkers.ts b/trainworld/app/src/map/stopMarkers.ts
+index f69bf12..c31afd8 100644
+--- a/trainworld/app/src/map/stopMarkers.ts
++++ b/trainworld/app/src/map/stopMarkers.ts
+@@ -211,6 +211,8 @@ export class StopMarkers {
+   private oneStops = new Set<string>();
+   /** T-7496: the stops only one direction's trains stop at (`LineStats.stopRuns`) */
+   private oneRun = new Set<string>();
++  /** MOD (one-direction line): the line carries riders one way only, so no stop is made one way by hand */
++  private oneDir = false;
+   private index = new Map<string, number>();
+   private netSeen: unknown = null;
+   private size = 0;
+@@ -376,6 +378,7 @@ export class StopMarkers {
+       this.oneWay = new Map(Object.entries(st?.oneWayAt ?? {}));
+       this.oneStops = new Set(st?.oneStops ?? []);
+       this.oneRun = new Set(Object.keys(st?.stopRuns ?? {}));
++      this.oneDir = !!st?.oneDir;
+       this.vias = st?.vias ?? [];
+       this.linesByNum = new Map(w.save.lines.map((l) => [l.num, l]));
+       this.box.style.setProperty("--c", this.colour);
+@@ -1198,8 +1201,8 @@ export class StopMarkers {
+     const ends = this.line?.stops ?? [];
+     const passedEnd = this.oneWay.has(id) && (id === ends[0] || id === ends[ends.length - 1]);
+     const canOne = !this.exact && !this.closedLine() && ends.length >= 3 && !passedEnd;
+-    const shift = touchInput.peek() ? [] : this.oneStops.has(id) ? [t("stopMarkers.shiftBothWays")] : canOne && !this.oneRun.has(id) ? [t("stopMarkers.shiftOneWay")] : [];
+-    const shiftAdd = touchInput.peek() || this.closedLine() ? [] : [t("stopMarkers.shiftAddOneWay")];
++    const shift = touchInput.peek() || this.oneDir ? [] : this.oneStops.has(id) ? [t("stopMarkers.shiftBothWays")] : canOne && !this.oneRun.has(id) ? [t("stopMarkers.shiftOneWay")] : [];
++    const shiftAdd = touchInput.peek() || this.closedLine() || this.oneDir ? [] : [t("stopMarkers.shiftAddOneWay")];
+     const hv = this.line ? hoverTier(this.line.num, Number(id)) : null;
+     const tier = hv ? (TIER_NAMES[hv.tier] ?? "cut") : this.tierOf(id);
+     const loop = this.loopHint(id);
 diff --git a/trainworld/app/src/map/terminalBays.ts b/trainworld/app/src/map/terminalBays.ts
 index 8ba0fa6..07fa33b 100644
 --- a/trainworld/app/src/map/terminalBays.ts
@@ -3511,7 +3615,7 @@ index 7c40bec..7d4640d 100644
  }
  
 diff --git a/trainworld/app/src/ui/ToolNotes.tsx b/trainworld/app/src/ui/ToolNotes.tsx
-index af819ee..de2fae2 100644
+index af819ee..0038a88 100644
 --- a/trainworld/app/src/ui/ToolNotes.tsx
 +++ b/trainworld/app/src/ui/ToolNotes.tsx
 @@ -1,7 +1,7 @@
@@ -3556,7 +3660,7 @@ index af819ee..de2fae2 100644
 +            return post === undefined ? <span>{pre}</span> : <>{pre && <span>{pre}</span>}<span class="edit-name">{editing.name}</span>{post && <span>{post}</span>}</>;
 +          })()}</span>
            <span class="bus-acts">
-+            {touch && !world.value?.lineStats[editing.id]?.bus && (
++            {touch && !world.value?.lineStats[editing.id]?.bus && !world.value?.lineStats[editing.id]?.oneDir && (
 +              <button class={"btn text" + (oneWaying ? " on" : "")} aria-pressed={oneWaying} onClick={() => (oneWayTap.value = !oneWaying)}>{t("toolNotes.oneWay")}</button>
 +            )}
              {loopButton(editing.stops.length >= 2 && !world.value?.lineStats[editing.id]?.bus)}
@@ -3744,13 +3848,13 @@ index 8313fed..07245e7 100644
    run: number,
    stretch: number,
 diff --git a/trainworld/app/src/ui/inspector/LineInspector.tsx b/trainworld/app/src/ui/inspector/LineInspector.tsx
-index 011e1d9..d3e8d1b 100644
+index 011e1d9..425cded 100644
 --- a/trainworld/app/src/ui/inspector/LineInspector.tsx
 +++ b/trainworld/app/src/ui/inspector/LineInspector.tsx
 @@ -1,5 +1,7 @@
  // The line inspector (SPEC 6.3, 8).
  
-+import { SeatsOnlyRow, TouristRow } from "./TouristRow";
++import { OneDirRow, SeatsOnlyRow, TouristRow } from "./TouristRow";
 +import { StretchCrowding } from "./StretchCrowding";
  import { LineSub } from "./ConstructButton";
  import type { ComponentChildren } from "preact";
@@ -3763,16 +3867,17 @@ index 011e1d9..d3e8d1b 100644
  import { locateStation } from "../locate";
  import { demandView } from "../../game/demand";
  import { useClockQuery } from "../useClockQuery";
-@@ -507,6 +510,8 @@ function TrainType({ l, st, lev }: { l: LineInput; st: LineStats; lev: number })
+@@ -507,6 +510,9 @@ function TrainType({ l, st, lev }: { l: LineInput; st: LineStats; lev: number })
          </li>
        )}
        {l.stops.length >= 2 && <AverageSpeed st={st} lev={lev} />}
 +      <TouristRow l={l} st={st} />
 +      <SeatsOnlyRow l={l} st={st} />
++      <OneDirRow l={l} st={st} />
      </ul>
    );
  }
-@@ -913,6 +918,10 @@ function RailLineInspector({ id }: { id: string }) {
+@@ -913,6 +919,10 @@ function RailLineInspector({ id }: { id: string }) {
        )}
  
        {st.status === "running" && <div class="line-day"><PastDay l={l} st={st} periods={periods} kind={kind} extra={<PurposeSplit scope={[{ line: l.id }]} unit={tr("lineInspector.ridersUnit")} />} /></div>}
@@ -3783,6 +3888,19 @@ index 011e1d9..d3e8d1b 100644
  
        {!editingStops && stopsBlock}
        {st.status !== "broken" && l.stops.length >= 2 && <RoundTrip num={l.num} st={st} lev={lev} spots={spots} waitSpots={waitSpots} />}
+diff --git a/trainworld/app/src/ui/inspector/LineTopSpeed.tsx b/trainworld/app/src/ui/inspector/LineTopSpeed.tsx
+index 3e20589..e68c801 100644
+--- a/trainworld/app/src/ui/inspector/LineTopSpeed.tsx
++++ b/trainworld/app/src/ui/inspector/LineTopSpeed.tsx
+@@ -9,7 +9,7 @@ import type { LineInput, LineStats } from "../../game/types";
+ import { Row, Stepper } from "../widgets";
+ 
+ const STEP = 10;
+-const MIN = 40;
++const MIN = 20; // MOD: 20 km/h at the least (upstream 40)
+ 
+ export function LineTopSpeed({ l, st }: { l: LineInput; st: LineStats }) {
+   // the limit as asked, until the world shows it (an edit takes a moment, and clicks come faster)
 diff --git a/trainworld/app/src/ui/inspector/LiveTrains.tsx b/trainworld/app/src/ui/inspector/LiveTrains.tsx
 new file mode 100644
 index 0000000..3a7d997
@@ -4318,17 +4436,17 @@ index 0000000..bb833fe
 +}
 diff --git a/trainworld/app/src/ui/inspector/TouristRow.tsx b/trainworld/app/src/ui/inspector/TouristRow.tsx
 new file mode 100644
-index 0000000..f2766f5
+index 0000000..bc2c771
 --- /dev/null
 +++ b/trainworld/app/src/ui/inspector/TouristRow.tsx
-@@ -0,0 +1,44 @@
+@@ -0,0 +1,68 @@
 +// MOD (tourist line): the row that makes a line (rail, bus or ferry) a tourist line, which only tourists ride
 +// (game/touristDemand.ts), or an ordinary one again. One undoable edit, free.
 +
 +import { t as tr } from "../../i18n";
 +import type { LineInput, LineStats } from "../../game/types";
 +import { shown as pendingShown } from "../../game/pending";
-+import { edit } from "../../game/world";
++import { edit, stopLabel, world } from "../../game/world";
 +import { Segmented } from "../widgets";
 +
 +export function TouristRow({ l, st }: { l: LineInput; st: LineStats }) {
@@ -4362,6 +4480,30 @@ index 0000000..f2766f5
 +        ]}
 +        value={pendingShown(`line:${l.num}`, "seatsOnly", on)}
 +        onChange={(v) => { if (v !== on) void edit({ op: "lineSeatsOnly", line: l.num, on: v }); }}
++      />
++    </li>
++  );
++}
++
++/** MOD (one-direction line): the row that runs an open rail line's trains with riders one way only, first stop to last,
++ * their way back empty and stopping at the ends alone (so its stops are chosen for the one way), or both ways again;
++ * the arrow button turns the way round. Each one undoable edit. */
++export function OneDirRow({ l, st }: { l: LineInput; st: LineStats }) {
++  const w = world.value;
++  if (!w || st.loop || l.stops.length < 2) return null;
++  const on = !!st.oneDir;
++  const [first, last] = [stopLabel(w, l.stops[0]), stopLabel(w, l.stops[l.stops.length - 1])];
++  return (
++    <li>
++      <span class="grow">{tr("lineInspector.oneDirLabel")}</span>
++      {on && <button class="btn text mini" aria-label={tr("lineInspector.oneDirReverse")} data-tip={tr("lineInspector.oneDirReverseTip", { to: first })} onClick={() => void edit({ op: "lineOneDir", line: l.num, on: true, reverse: true })}>⇄</button>}
++      <Segmented<boolean>
++        options={[
++          [false, tr("lineInspector.bothWays")],
++          [true, <span data-tip={tr("lineInspector.oneDirTip", { from: first, to: last })}>{tr("lineInspector.oneDir", { to: last })}</span>],
++        ]}
++        value={pendingShown(`line:${l.num}`, "oneDir", on)}
++        onChange={(v) => { if (v !== on) void edit({ op: "lineOneDir", line: l.num, on: v }); }}
 +      />
 +    </li>
 +  );
@@ -4799,7 +4941,7 @@ index 815a5d7..bfcd7f2 100644
          resolveCopy(msg.seq, { ok: msg.ok, left: msg.left, why: msg.why });
          break;
 diff --git a/trainworld/app/src/workers/clockDemand.ts b/trainworld/app/src/workers/clockDemand.ts
-index 4167dca..479b9cb 100644
+index 4167dca..410e3d9 100644
 --- a/trainworld/app/src/workers/clockDemand.ts
 +++ b/trainworld/app/src/workers/clockDemand.ts
 @@ -388,6 +388,12 @@ export function connectBusStop(a: TrackApi, stops: number[], x: number, y: numbe
@@ -4827,7 +4969,7 @@ index 4167dca..479b9cb 100644
    }
    keepsRead = { epoch, list };
    return list;
-@@ -541,12 +548,14 @@ export function buildSnapshot(): NetworkSnapshot {
+@@ -541,12 +548,18 @@ export function buildSnapshot(): NetworkSnapshot {
        hopKm,
        ...(!bus && !ferry && a.line_fast(id) ? { fast: true } : {}),
        ...(ferry ? { ferry: true } : {}),
@@ -4840,11 +4982,15 @@ index 4167dca..479b9cb 100644
        ...(cs.fares.zones && a.line_fare_dist(id) ? { fareDist: true } : {}),
 +      // MOD (tourist line)
 +      ...(a.line_tourist(id) ? { tourist: true } : {}),
++      // MOD (reserved seats)
++      ...(a.line_seats_only(id) ? { seatsOnly: true } : {}),
++      // MOD (one-direction line)
++      ...(!bus && !ferry && a.line_one_dir(id) ? { oneDir: true } : {}),
        ...passFaresObj,
        turnaroundS: li[i + LINE_COL.turn], cars: vehicleCarCapacity({ bus: ferry ? { ferry: { boat } } : bus ? { size: a.bus_size(id) as BusSize } : undefined, cars: li[i + LINE_COL.carsFit] }),
        ...(bus ? { catches: bus } : {}),
 diff --git a/trainworld/app/src/workers/clockEdits.ts b/trainworld/app/src/workers/clockEdits.ts
-index 6c035af..a6093d9 100644
+index 6c035af..45a6f06 100644
 --- a/trainworld/app/src/workers/clockEdits.ts
 +++ b/trainworld/app/src/workers/clockEdits.ts
 @@ -16,7 +16,8 @@ import { MAX_TRACKS, type CrossoverFinalize, type EditOp, type PaidFor, type PiI
@@ -4878,7 +5024,7 @@ index 6c035af..a6093d9 100644
      }
      case "ferryRoute": {
        const ports = addPorts(a, op.ports);
-@@ -598,10 +604,18 @@ function applyInner(op: EditOp): Applied {
+@@ -598,10 +604,20 @@ function applyInner(op: EditOp): Applied {
        return { r: a.set_line_one_way(op.line, op.oneWay) };
      case "lineLimit":
        return { r: a.set_line_limit(op.line, op.kmh) };
@@ -4886,6 +5032,8 @@ index 6c035af..a6093d9 100644
 +      return { r: a.set_line_tourist(op.line, op.on) };
 +    case "lineSeatsOnly":
 +      return { r: a.set_line_seats_only(op.line, op.on) };
++    case "lineOneDir":
++      return { r: a.set_line_one_dir(op.line, op.on, !!op.reverse) };
 +    case "lineBusSeats":
 +      return { r: a.set_line_bus_seats(op.line, op.seats) };
      case "lineFareDist":
@@ -5036,7 +5184,7 @@ index 49a135a..05510b9 100644
 +  }
 +}
 diff --git a/trainworld/app/src/workers/clockSnapshot.ts b/trainworld/app/src/workers/clockSnapshot.ts
-index 0ebbe42..5b0f90b 100644
+index 0ebbe42..3c0c133 100644
 --- a/trainworld/app/src/workers/clockSnapshot.ts
 +++ b/trainworld/app/src/workers/clockSnapshot.ts
 @@ -4,7 +4,7 @@
@@ -5056,18 +5204,19 @@ index 0ebbe42..5b0f90b 100644
        ...(l.stopPicks?.length ? { stopPicks: stopPicksOf(l.stopPicks) } : {}),
        ...(l.exact ? { exact: true as const } : {}),
        ...(l.visits ? { visits: l.visits } : {}),
-@@ -582,6 +583,10 @@ export function toWorld(s: ClockState, keep = true, step?: RowStep | null): Worl
+@@ -582,6 +583,11 @@ export function toWorld(s: ClockState, keep = true, step?: RowStep | null): Worl
        oneWay: l.oneWay,
        limit: l.limit,
        ...(l.fareDist ? { fareDist: true as const } : {}),
 +      ...(l.tourist ? { tourist: true as const } : {}),
 +      // MOD (reserved seats, seated buses): the line settings the panel and the cars read
 +      ...(l.seatsOnly ? { seatsOnly: true as const } : {}),
++      ...(l.oneDir ? { oneDir: true as const } : {}),
 +      ...(l.busSeats === 10 || l.busSeats === 50 ? { busSeats: l.busSeats } : {}),
        ...(l.weekend ? { weekend: l.weekend } : {}),
        ...(l.restTph ? { restTph: l.restTph } : {}),
        periods: l.periods,
-@@ -654,3 +659,16 @@ export function nextWorld(before: WorldView | null, s: ClockState, ids: { edges:
+@@ -654,3 +660,16 @@ export function nextWorld(before: WorldView | null, s: ClockState, ids: { edges:
    noteStep(before, next, ids && { edges: movedLines ? ids.edges : null, nodes: ids.nodes });
    return next;
  }
@@ -5207,6 +5356,28 @@ index 5730c86..435884f 100644
      // (at most FOCUS_WORKERS solving workers: each worker is memory of its own, T-2045's follow-up)
      const n = Math.max(1, Math.min(this.h.computeN, Number(new URLSearchParams(location.search).get("focusWorkers")) || FOCUS_WORKERS));
      this.fpool = new FocusPool(n, Array.from({ length: n }, (_, i) => periodsOfWorker(i, n)), {
+diff --git a/trainworld/app/src/workers/demandCache.ts b/trainworld/app/src/workers/demandCache.ts
+index fb8ba50..fd4787f 100644
+--- a/trainworld/app/src/workers/demandCache.ts
++++ b/trainworld/app/src/workers/demandCache.ts
+@@ -119,7 +119,7 @@ function withoutEras(track: Uint8Array): Uint8Array {
+ interface Svc {
+   fare: unknown;
+   stations: { id: string; x: number; y: number; level?: number; complex?: number; upgrades?: number; fare?: number; street?: boolean; zone?: string }[];
+-  lines: { id: string; stops: string[]; back?: string[]; backRun?: { stops: string[] }; tph: unknown; hopS: unknown; hopKm?: unknown; fast?: boolean; ferry?: boolean; boat?: number; brt?: boolean; catches?: unknown; tram?: boolean; fareDist?: boolean; passFares?: unknown; dwellS: unknown; runsOn?: [number, number]; onS?: number; cars: number; span?: unknown; gaps?: unknown; islands?: number[] }[];
++  lines: { id: string; stops: string[]; back?: string[]; backRun?: { stops: string[] }; tph: unknown; hopS: unknown; hopKm?: unknown; fast?: boolean; ferry?: boolean; boat?: number; brt?: boolean; catches?: unknown; tram?: boolean; seatsOnly?: boolean; fareDist?: boolean; passFares?: unknown; dwellS: unknown; runsOn?: [number, number]; onS?: number; cars: number; span?: unknown; gaps?: unknown; islands?: number[] }[];
+   passages?: [string, string][];
+   apart?: [string, string][];
+   /** T-4632: the border table, absent for none */
+@@ -155,7 +155,7 @@ export function canonical(svc: Svc): Ids & { text: string } {
+   // catchment alike (the solve reads them, and the key no longer carries the clock worker's code)
+   const isl = new Map<number, number>();
+   const normIsl = (a: number[]) => a.map((v) => (v ? (isl.has(v) ? isl.get(v)! : (isl.set(v, isl.size + 1), isl.size)) : 0));
+-  const lines = svc.lines.map((l) => ({ stops: l.stops.map((s) => place.get(s) ?? -1), ...(l.backRun ? { backRun: { ...l.backRun, stops: l.backRun.stops.map(s => place.get(s) ?? -1) } } : {}), ...(l.back ? { back: l.back.map((s) => place.get(s) ?? -1) } : {}), tph: asRows(l.tph), hopS: runsAsRows(l.hopS), hopKm: l.hopKm ?? null, ...(l.fast ? { fast: true } : {}), ...(l.ferry ? { ferry: true } : {}), ...(l.boat !== undefined ? { boat: l.boat } : {}), ...(l.brt ? { brt: true } : {}), ...(l.catches ? { catches: l.catches } : {}), ...(l.tram ? { tram: true } : {}), ...(l.fareDist ? { fareDist: true } : {}), ...(l.passFares ? { passFares: l.passFares } : {}), dwellS: runsAsRows(l.dwellS), ...(l.runsOn ? { runsOn: l.runsOn, onS: l.onS } : {}), cars: l.cars, ...(l.span ? { span: l.span } : {}), ...(l.gaps ? { gaps: l.gaps } : {}), ...(l.islands ? { islands: normIsl(l.islands) } : {}) }));
++  const lines = svc.lines.map((l) => ({ stops: l.stops.map((s) => place.get(s) ?? -1), ...(l.backRun ? { backRun: { ...l.backRun, stops: l.backRun.stops.map(s => place.get(s) ?? -1) } } : {}), ...(l.back ? { back: l.back.map((s) => place.get(s) ?? -1) } : {}), tph: asRows(l.tph), hopS: runsAsRows(l.hopS), hopKm: l.hopKm ?? null, ...(l.fast ? { fast: true } : {}), ...(l.ferry ? { ferry: true } : {}), ...(l.boat !== undefined ? { boat: l.boat } : {}), ...(l.brt ? { brt: true } : {}), ...(l.catches ? { catches: l.catches } : {}), ...(l.tram ? { tram: true } : {}), ...(l.seatsOnly ? { seatsOnly: true } : {}), ...(l.fareDist ? { fareDist: true } : {}), ...(l.passFares ? { passFares: l.passFares } : {}), dwellS: runsAsRows(l.dwellS), ...(l.runsOn ? { runsOn: l.runsOn, onS: l.onS } : {}), cars: l.cars, ...(l.span ? { span: l.span } : {}), ...(l.gaps ? { gaps: l.gaps } : {}), ...(l.islands ? { islands: normIsl(l.islands) } : {}) }));
+   // passages (T-1281) only where there are any
+   const passages = svc.passages?.length ? { passages: svc.passages.map(([a, b]) => [place.get(a) ?? -1, place.get(b) ?? -1]) } : {};
+   // T-4048: the separated pairs alike
 diff --git a/trainworld/app/src/workers/demandClient.ts b/trainworld/app/src/workers/demandClient.ts
 index a3e2b86..81b1208 100644
 --- a/trainworld/app/src/workers/demandClient.ts
@@ -5267,7 +5438,7 @@ index a3e2b86..81b1208 100644
  export const coresRunning = (): number | null => client?.running() ?? null;
  /** the solving workers running when memory holds the pool below what Auto or the player's pick asked for, else null */
 diff --git a/trainworld/app/src/workers/demandClientCores.ts b/trainworld/app/src/workers/demandClientCores.ts
-index 9832cb5..03958ca 100644
+index 9832cb5..0d8e0b6 100644
 --- a/trainworld/app/src/workers/demandClientCores.ts
 +++ b/trainworld/app/src/workers/demandClientCores.ts
 @@ -186,7 +186,7 @@ export interface CoresEstimate { bytes: number; loadMs: number | null; editMs: n
@@ -5284,7 +5455,7 @@ index 9832cb5..03958ca 100644
     * (T-3348, `SnapshotLine.backStops`); `backRun`: T-4897 asymmetric exact line's return run in travel order,
     * packed as a second one-way line */
 -  lines: { id: string; stops: string[]; back?: string[]; backRun?: { stops: string[]; hopS: number[][]; dwellS: number[][]; hopKm: number[]; passFares?: number[][]; span?: number[]; gaps?: number[]; islands?: number[] }; tph: number[]; runCost: number[]; hopS: number[][][]; hopKm?: number[][]; fast?: boolean; ferry?: boolean; boat?: 0 | 2; brt?: boolean; tram?: boolean; fareDist?: boolean; passFares?: number[][][]; dwellS: number[][][]; runsOn?: [number, number]; onS?: number; cars: number; span?: number[]; gaps?: number[]; islands?: number[]; catches?: number[][] }[];
-+  lines: { id: string; stops: string[]; back?: string[]; backRun?: { stops: string[]; hopS: number[][]; dwellS: number[][]; hopKm: number[]; passFares?: number[][]; span?: number[]; gaps?: number[]; islands?: number[] }; tph: number[]; runCost: number[]; hopS: number[][][]; hopKm?: number[][]; fast?: boolean; ferry?: boolean; boat?: 0 | 2 | 3; brt?: boolean; tram?: boolean; fareDist?: boolean; passFares?: number[][][]; dwellS: number[][][]; runsOn?: [number, number]; onS?: number; cars: number; span?: number[]; gaps?: number[]; islands?: number[]; catches?: number[][]; tourist?: boolean; tourTph?: number[] }[];
++  lines: { id: string; stops: string[]; back?: string[]; backRun?: { stops: string[]; hopS: number[][]; dwellS: number[][]; hopKm: number[]; passFares?: number[][]; span?: number[]; gaps?: number[]; islands?: number[] }; tph: number[]; runCost: number[]; hopS: number[][][]; hopKm?: number[][]; fast?: boolean; ferry?: boolean; boat?: 0 | 2 | 3; brt?: boolean; tram?: boolean; fareDist?: boolean; passFares?: number[][][]; dwellS: number[][][]; runsOn?: [number, number]; onS?: number; cars: number; span?: number[]; gaps?: number[]; islands?: number[]; catches?: number[][]; tourist?: boolean; tourTph?: number[]; oneDir?: boolean; seatsOnly?: boolean }[];
    /** station pairs joined by a passage (T-1281) */
    passages?: [string, string][];
    /** T-4048: station pairs the player separated */
@@ -5293,7 +5464,7 @@ index 9832cb5..03958ca 100644
      fare: s.fare ?? { base: 2, perKm: 0 }, // legacy fixed 6 perceived minutes
      stations,
 -    lines: s.lines.map((l) => ({ id: String(l.id), stops: l.stops.map(String), ...(l.backStops?.length === l.stops.length ? { back: l.backStops.map(String) } : {}), ...(l.backRun ? { backRun: { ...l.backRun, stops: l.backRun.stops.map(String) } } : {}), tph: l.tph, runCost: l.runCost, hopS: l.hopS, hopKm: l.hopKm, ...(l.fast ? { fast: true } : {}), ...(l.ferry ? { ferry: true } : {}), ...(l.boat !== undefined ? { boat: l.boat } : {}), ...(l.brt ? { brt: true } : {}), ...(l.tram ? { tram: true } : {}), ...(l.fareDist ? { fareDist: true } : {}), ...(l.passFares ? { passFares: l.passFares } : {}), dwellS: l.dwellS, ...(l.runsOn ? { runsOn: l.runsOn, onS: l.onS } : {}), cars: l.cars, ...(l.span ? { span: l.span } : {}), ...(l.gaps ? { gaps: l.gaps } : {}), ...(l.islands ? { islands: l.islands } : {}), ...(l.catches ? { catches: l.catches } : {}) })),
-+    lines: s.lines.map((l) => ({ id: String(l.id), stops: l.stops.map(String), ...(l.backStops?.length === l.stops.length ? { back: l.backStops.map(String) } : {}), ...(l.backRun ? { backRun: { ...l.backRun, stops: l.backRun.stops.map(String) } } : {}), tph: l.tourist ? l.tph.map(() => 0) : l.tph, ...(l.tourist ? { tourist: true, tourTph: l.tph } : {}), runCost: l.runCost, hopS: l.hopS, hopKm: l.hopKm, ...(l.fast ? { fast: true } : {}), ...(l.ferry ? { ferry: true } : {}), ...(l.boat !== undefined ? { boat: l.boat } : {}), ...(l.brt ? { brt: true } : {}), ...(l.tram ? { tram: true } : {}), ...(l.fareDist ? { fareDist: true } : {}), ...(l.passFares ? { passFares: l.passFares } : {}), dwellS: l.dwellS, ...(l.runsOn ? { runsOn: l.runsOn, onS: l.onS } : {}), cars: l.cars, ...(l.span ? { span: l.span } : {}), ...(l.gaps ? { gaps: l.gaps } : {}), ...(l.islands ? { islands: l.islands } : {}), ...(l.catches ? { catches: l.catches } : {}) })),
++    lines: s.lines.map((l) => ({ id: String(l.id), stops: l.stops.map(String), ...(l.backStops?.length === l.stops.length ? { back: l.backStops.map(String) } : {}), ...(l.backRun ? { backRun: { ...l.backRun, stops: l.backRun.stops.map(String) } } : {}), tph: l.tourist ? l.tph.map(() => 0) : l.tph, ...(l.tourist ? { tourist: true, tourTph: l.tph } : {}), ...(l.oneDir ? { oneDir: true } : {}), ...(l.seatsOnly ? { seatsOnly: true } : {}), runCost: l.runCost, hopS: l.hopS, hopKm: l.hopKm, ...(l.fast ? { fast: true } : {}), ...(l.ferry ? { ferry: true } : {}), ...(l.boat !== undefined ? { boat: l.boat } : {}), ...(l.brt ? { brt: true } : {}), ...(l.tram ? { tram: true } : {}), ...(l.fareDist ? { fareDist: true } : {}), ...(l.passFares ? { passFares: l.passFares } : {}), dwellS: l.dwellS, ...(l.runsOn ? { runsOn: l.runsOn, onS: l.onS } : {}), cars: l.cars, ...(l.span ? { span: l.span } : {}), ...(l.gaps ? { gaps: l.gaps } : {}), ...(l.islands ? { islands: l.islands } : {}), ...(l.catches ? { catches: l.catches } : {}) })),
      ...(passages.length ? { passages: passages.map(([a, b]) => [String(a), String(b)] as [string, string]) } : {}),
      ...(apart.length ? { apart: apart.map(([a, b]) => [String(a), String(b)] as [string, string]) } : {}),
      ...(alone.length ? { alone } : {}),
@@ -5568,18 +5739,22 @@ index 860ee5d..01c0ddd 100644
      for (const [id, t] of [...this.edited].sort((a, b) => b[1] - a[1])) if (now - t < EDIT_KEEP_MS) add(id);
      return out;
 diff --git a/trainworld/app/src/workers/demandPack.ts b/trainworld/app/src/workers/demandPack.ts
-index e5c2037..dea3ec5 100644
+index e5c2037..b9f3acd 100644
 --- a/trainworld/app/src/workers/demandPack.ts
 +++ b/trainworld/app/src/workers/demandPack.ts
-@@ -112,6 +112,8 @@ export function packService(svc: Service): { net: DemandNetwork; layout: Solve["
+@@ -112,8 +112,10 @@ export function packService(svc: Service): { net: DemandNetwork; layout: Solve["
      ...(lines.some((l) => l.islands) ? { islands: new Uint32Array(2 * nStops) } : {}),
      // T-2196, T-3888: ferry lines (also passed to `set_stairs`: ferry lines pay no stairs, nor trams at a stop on the street, T-4041)
      ...(lines.some((l) => l.ferry) ? { ferry: Uint8Array.from(lines, (l) => (l.ferry ? 1 : 0)) } : {}),
+-    // T-2926: tram lines, only where there are any (`DemandApi.set_tram_lines`)
+-    ...(lines.some((l) => l.tram) ? { tram: Uint8Array.from(lines, (l) => (l.tram ? 1 : 0)) } : {}),
 +    // MOD (planes): ferry fans find boats fun, not planes: their own lines where a plane line is among them
 +    ...(lines.some((l) => l.ferry && l.boat === 3) ? { fans: Uint8Array.from(lines, (l) => (l.ferry && l.boat !== 3 ? 1 : 0)) } : {}),
-     // T-2926: tram lines, only where there are any (`DemandApi.set_tram_lines`)
-     ...(lines.some((l) => l.tram) ? { tram: Uint8Array.from(lines, (l) => (l.tram ? 1 : 0)) } : {}),
++    // T-2926: tram lines, only where there are any (`DemandApi.set_tram_lines`); MOD (reserved seats): bit 2 a seats-only line
++    ...(lines.some((l) => l.tram || l.seatsOnly) ? { tram: Uint8Array.from(lines, (l) => (l.tram ? 1 : 0) | (l.seatsOnly ? 2 : 0)) } : {}),
      ...(street.size ? { streetStops: Uint8Array.from(lines.flatMap((l) => l.stops.map((s) => (street.has(s) ? 1 : 0)))) } : {}),
+   };
+   // T-3348: run 1's stations, only where a line has a platform beside for its way back
 diff --git a/trainworld/app/src/workers/demandProtocol.ts b/trainworld/app/src/workers/demandProtocol.ts
 index b1ab390..765e592 100644
 --- a/trainworld/app/src/workers/demandProtocol.ts
@@ -5629,7 +5804,7 @@ index 00c9633..81ee6c2 100644
      p.set_fare_limit(FARE_LIMIT.base, FARE_LIMIT.perKm);
      p.set_fares(rounded ? rounded.base : m.fare.base * scale, rounded ? rounded.perKm : m.fare.perKm * scale, m.hopKm);
 diff --git a/trainworld/app/src/workers/editTraits.ts b/trainworld/app/src/workers/editTraits.ts
-index 5050ffd..1441d69 100644
+index 5050ffd..a6a4e77 100644
 --- a/trainworld/app/src/workers/editTraits.ts
 +++ b/trainworld/app/src/workers/editTraits.ts
 @@ -86,6 +86,8 @@ export const TRAITS: Record<OpName, Traits> = {
@@ -5650,7 +5825,7 @@ index 5050ffd..1441d69 100644
    lineLook: { nameOnly: "when", rowsFirst: true, demand: "neutral" },
    removeLine: { demand: "wide" },
    lineCars: { ...LINE_ROWS, ...TRAINS },
-@@ -168,6 +172,12 @@ export const TRAITS: Record<OpName, Traits> = {
+@@ -168,6 +172,13 @@ export const TRAITS: Record<OpName, Traits> = {
    lineOneWay: LINE_ROWS,
    lineLimit: LINE_ROWS,
    lineFareDist: { ...LINE_ROWS, snapshot: true, demand: "wide" },
@@ -5658,6 +5833,7 @@ index 5050ffd..1441d69 100644
 +  lineTourist: { ...LINE_ROWS, snapshot: true, demand: "wide" },
 +  // MOD (reserved seats): changes only how many riders a train takes on
 +  lineSeatsOnly: LINE_ROWS,
++  lineOneDir: LINE_ROWS,
 +  // MOD (seated buses): changes only how many riders a bus takes on
 +  lineBusSeats: LINE_ROWS,
    groupMembers: { ...LINE_ROWS, demand: "neutral" },
@@ -6051,15 +6227,19 @@ index 0000000..befbf03
 +  return turn;
 +}
 diff --git a/trainworld/app/src/workers/protocolDemand.ts b/trainworld/app/src/workers/protocolDemand.ts
-index e0bc8dc..8dac31b 100644
+index e0bc8dc..92dc736 100644
 --- a/trainworld/app/src/workers/protocolDemand.ts
 +++ b/trainworld/app/src/workers/protocolDemand.ts
-@@ -77,13 +77,15 @@ export interface SnapshotLine {
+@@ -77,13 +77,19 @@ export interface SnapshotLine {
    fast?: boolean;
    /** T-3758: its rides pay the distance fare where the game has fare zones; only while the fares have areas */
    fareDist?: boolean;
 +  /** MOD (tourist line): only tourists ride it; the demand solve leaves it out (game/touristDemand.ts) */
 +  tourist?: boolean;
++  /** MOD (reserved seats): it takes seated riders only, whose rides weigh less (`SEATED_RIDE_WEIGHT`): long trips lean to it */
++  seatsOnly?: boolean;
++  /** MOD (one-direction line): its trains go back empty (run 1 takes nobody: its marks say so to the solve) */
++  oneDir?: boolean;
    /** T-3758: per run and hop (as `hopKm`), the fare zone codes of the stations it passes without stopping; only
     * while the fares have areas and some hop passes a station with a zone */
    passFares?: number[][][];
@@ -6072,7 +6252,7 @@ index e0bc8dc..8dac31b 100644
    brt?: boolean;
    /** T-2926: a line on tram track (`DemandApi.set_tram_lines`) */
 diff --git a/trainworld/app/src/workers/protocolEdits.ts b/trainworld/app/src/workers/protocolEdits.ts
-index 95ed00b..78c6ef7 100644
+index 95ed00b..3616162 100644
 --- a/trainworld/app/src/workers/protocolEdits.ts
 +++ b/trainworld/app/src/workers/protocolEdits.ts
 @@ -151,6 +151,7 @@ export type EditOp =
@@ -6107,7 +6287,7 @@ index 95ed00b..78c6ef7 100644
    /** T-1791, the group view's stop edits, all keeping the line's path: stop `index` out (an end's removal cuts the path back), the line ended at stop `index` (the stops past it toward the nearer end go), a station the line passes made a stop; refused with "LinePath" */
    | { op: "dropStop"; line: number; index: number }
    | { op: "endLineAt"; line: number; index: number }
-@@ -316,6 +320,12 @@ export type EditOp =
+@@ -316,6 +320,14 @@ export type EditOp =
    | { op: "lineLimit"; line: number; kmh: number }
    /** T-3758: a line (any kind) pays the distance fare where the game has fare zones, or zone fares */
    | { op: "lineFareDist"; line: number; dist: boolean }
@@ -6115,12 +6295,14 @@ index 95ed00b..78c6ef7 100644
 +  | { op: "lineTourist"; line: number; on: boolean }
 +  /** MOD (reserved seats): a line that takes no more riders than it has seats, or up to crush again */
 +  | { op: "lineSeatsOnly"; line: number; on: boolean }
++  /** MOD (one-direction line): carry riders one way only (`on`), or both ways; `reverse` turns that way round */
++  | { op: "lineOneDir"; line: number; on: boolean; reverse?: boolean }
 +  /** MOD (seated buses): a bus line's fixed seats, no standing (10 small, 50 large), or ordinary buses again (0) */
 +  | { op: "lineBusSeats"; line: number; seats: 0 | 10 | 50 }
    /** T-1791, T-3423: put lines and groups straight in a group (0 for none); "new" makes one inside `parent` (0: at the top), and
     * `groupName` names one ("" for its oldest line's name); one undoable edit, no service change */
    | { op: "groupMembers"; lines: number[]; groups: number[]; group: number | "new"; parent: number }
-@@ -335,7 +345,7 @@ export type EditOp =
+@@ -335,7 +347,7 @@ export type EditOp =
    /** T-1626: the fare multiplier on high-speed lines */
    | { op: "fareHsr"; mul: number }
    /** T-2194: the fare multiplier on ferry lines; T-3892: of one boat size (game/fareCurve.ts `Boat`), Medium if none */
@@ -6129,7 +6311,7 @@ index 95ed00b..78c6ef7 100644
    /** T-3028: the fare multiplier on bus lines; T-3915: on BRT lines with `brt` */
    | { op: "fareBus"; mul: number; brt?: true }
    /** T-3567: line `line`'s own fare multiplier, 0 to 3 (1: none); refused for a line that is gone */
-@@ -562,6 +572,8 @@ export type ToClock =
+@@ -562,6 +574,8 @@ export type ToClock =
    /** T-3420: the line ids the player hid on the map; outside the undo history */
    | { kind: "hideLines"; lines: string[] }
    | { kind: "saveSlot"; action: "refresh" | "save" | "create" | "open" | "rename" | "delete"; key?: string; name?: string }
@@ -6138,7 +6320,7 @@ index 95ed00b..78c6ef7 100644
    /** inspector queries (T-031), answered with "answer": a junction's moves
     * (`TrackApi.junction_info`), where a line waits at a demand level (`line_delays`), a blueprint
     * stretch's PIs with their curves (`edge_pis`, T-064), a flyover's price (`[US$M]`, T-080), or
-@@ -604,7 +616,7 @@ export type ToClock =
+@@ -604,7 +618,7 @@ export type ToClock =
          | { what: "lineProfile"; line: number }
          | { what: "lineRelated"; line: number }
          | { what: "lineTrips"; line: number; t0: number; t1: number }
@@ -6148,7 +6330,7 @@ index 95ed00b..78c6ef7 100644
          | { what: "stationDepCounts"; nodes: number[]; t0: number; t1: number }
          | { what: "stationWait"; line: number; node: number; q: number }
 diff --git a/trainworld/app/src/workers/protocolState.ts b/trainworld/app/src/workers/protocolState.ts
-index 6eed3bf..3cef423 100644
+index 6eed3bf..df541b9 100644
 --- a/trainworld/app/src/workers/protocolState.ts
 +++ b/trainworld/app/src/workers/protocolState.ts
 @@ -101,6 +101,11 @@ export interface MoneyState {
@@ -6180,7 +6362,7 @@ index 6eed3bf..3cef423 100644
    /** T-5892: `[station, runs]` pairs where not both runs stop (bit 0 run 0, bit 1 run 1, `TrackApi::line_stop_runs`); absent when all stops have both */
    stopRuns?: number[];
    /** T-3962: the stops the track chip shows, flat (`TrackApi::line_stop_picks`); absent for none */
-@@ -399,6 +407,12 @@ export interface ClockLine {
+@@ -399,6 +407,15 @@ export interface ClockLine {
    /** T-3758: its rides pay the distance fare where the game has fare zones (`TrackApi::line_fare_dist`); absent:
     * zone fares */
    fareDist?: true;
@@ -6188,12 +6370,15 @@ index 6eed3bf..3cef423 100644
 +  tourist?: true;
 +  /** MOD (reserved seats): the line takes no more riders than it has seats (`TrackApi::line_seats_only`) */
 +  seatsOnly?: true;
++  /** MOD (one-direction line): its trains carry riders one way only, first stop to last, and go back empty
++   * (`TrackApi::line_one_dir`) */
++  oneDir?: true;
 +  /** MOD (seated buses): a bus line's fixed seats, no standing (`TrackApi::line_bus_seats`) */
 +  busSeats?: 10 | 50;
    /** T-3521: the line's weekends (`TrackApi::line_weekend`): its percent, 1 where its counts are set
     * by hand, then its whole trains on weekends, high, medium, low; absent: the weekdays' at 100% */
    weekend?: number[];
-@@ -488,7 +502,7 @@ export interface FerryRow {
+@@ -488,7 +505,7 @@ export interface FerryRow {
    /** per port in route order: its node and its landing, longitude and latitude, then its berth's */
    ports: { node: number; landing: [number, number]; berth: [number, number] }[];
    /** T-3892: its boat size (0 Small, 1 Medium, 2 Large) */
@@ -6202,7 +6387,7 @@ index 6eed3bf..3cef423 100644
  }
  
  /** T-5473: a piece's rails (`rail_polylines`, world units, x, y, height each, a to b): per track in id order (`offsets`'
-@@ -983,6 +997,8 @@ export type FromClock =
+@@ -983,6 +1000,8 @@ export type FromClock =
    | { kind: "savedByHand"; at?: number; error?: string }
    /** T-1826: the player changed the game while nothing can write it (the page asks before closing) */
    | { kind: "unsaved"; on: boolean }
@@ -6295,7 +6480,7 @@ index ace188b..fa16da4 100644
  
  /** T-3948, T-4014: whether a newer build wrote this save, so this one cannot read all of it: a newer header format, a
 diff --git a/trainworld/app/src/workers/stateRows.ts b/trainworld/app/src/workers/stateRows.ts
-index 454129c..4d8846e 100644
+index 454129c..b3e36ce 100644
 --- a/trainworld/app/src/workers/stateRows.ts
 +++ b/trainworld/app/src/workers/stateRows.ts
 @@ -912,10 +912,10 @@ export class StateRows {
@@ -6303,16 +6488,16 @@ index 454129c..4d8846e 100644
      const chg = this.chg[2];
      for (const r of read) {
 -      const { i, id, prev, fresh, heavy, auto, fast, tram, loopKind, runsOn, oneWay, limit, fareDist, weekend, restTph, shift, upkeep, tphP, runRates, periods, periodsOwn, hours, hoursOwn, daily, rows } = r;
-+      const { i, id, prev, fresh, heavy, auto, fast, tram, loopKind, runsOn, oneWay, limit, fareDist, tourist, seatsOnly, busSeats, weekend, restTph, shift, upkeep, tphP, runRates, periods, periodsOwn, hours, hoursOwn, daily, rows } = r;
++      const { i, id, prev, fresh, heavy, auto, fast, tram, loopKind, runsOn, oneWay, limit, fareDist, tourist, seatsOnly, oneDir, busSeats, weekend, restTph, shift, upkeep, tphP, runRates, periods, periodsOwn, hours, hoursOwn, daily, rows } = r;
        // the numbers behind the cheap fields: when all are as kept (and the heavy parts are), the row is the kept one
        const raw = li.slice(i, i + LINE_INFO_STRIDE);
 -      const extra = [upkeep, fast ? 1 : 0, tram ? 1 : 0, loopKind, runsOn?.[0] ?? -1, runsOn?.[1] ?? -1, oneWay ? 1 : 0, limit, fareDist ? 1 : 0, shift, ...auto, weekend.length, ...weekend, ...restTph,
-+      const extra = [upkeep, fast ? 1 : 0, tram ? 1 : 0, loopKind, runsOn?.[0] ?? -1, runsOn?.[1] ?? -1, oneWay ? 1 : 0, limit, fareDist ? 1 : 0, tourist ? 1 : 0, seatsOnly ? 1 : 0, busSeats, shift, ...auto, weekend.length, ...weekend, ...restTph,
++      const extra = [upkeep, fast ? 1 : 0, tram ? 1 : 0, loopKind, runsOn?.[0] ?? -1, runsOn?.[1] ?? -1, oneWay ? 1 : 0, limit, fareDist ? 1 : 0, tourist ? 1 : 0, seatsOnly ? 1 : 0, oneDir ? 1 : 0, busSeats, shift, ...auto, weekend.length, ...weekend, ...restTph,
          ...tphP, ...runRates, periods, periodsOwn, ...hours, hoursOwn ? 1 : 0, ...(daily ?? [-1, -1]), rows.figs.length, ...rows.figs, rows.auto?.length ?? -1, ...(rows.auto ?? []), rows.weekend.length, ...rows.weekend];
        const { i: _i, id: _id, ok: _ok, running: _running, bus: _bus, prev: _prev, fresh: _fresh, heavy: _heavy, upkeep: _upkeep, ...own } = r;
        const issue = lineIssue(a, li, i);
 diff --git a/trainworld/app/src/workers/stateRowsParts.ts b/trainworld/app/src/workers/stateRowsParts.ts
-index 29610f7..f7cb62c 100644
+index 29610f7..2d48255 100644
 --- a/trainworld/app/src/workers/stateRowsParts.ts
 +++ b/trainworld/app/src/workers/stateRowsParts.ts
 @@ -137,6 +137,8 @@ export interface Heavy {
@@ -6324,7 +6509,7 @@ index 29610f7..f7cb62c 100644
    /** T-5892: `[station, runs]` pairs (`TrackApi.line_stop_runs`) */
    stopRuns: number[];
    /** T-3962: the stops the track chip shows (`TrackApi.line_stop_picks`) */
-@@ -218,6 +220,12 @@ export interface LineRead {
+@@ -218,6 +220,14 @@ export interface LineRead {
    oneWay: boolean;
    limit: number;
    fareDist: boolean;
@@ -6332,39 +6517,41 @@ index 29610f7..f7cb62c 100644
 +  tourist: boolean;
 +  /** MOD (reserved seats) */
 +  seatsOnly: boolean;
++  /** MOD (one-direction line) */
++  oneDir: boolean;
 +  /** MOD (seated buses) */
 +  busSeats: number;
    weekend: number[];
    restTph: number[];
    shift: number;
-@@ -270,7 +278,7 @@ export function upgradesOf(a: TrackApi): Map<number, number> {
+@@ -270,7 +280,7 @@ export function upgradesOf(a: TrackApi): Map<number, number> {
  export const NO_TABLE = new Float32Array(0);
  
  /** a deep line's own calls before they are made (`StateRows.lines` makes them for every deep line after its first pass) */
 -export const NO_OWN: Omit<LineOwn, "busRow"> = { auto: new Float64Array(0), fast: false, tram: false, loopKind: 0, runsOn: undefined, oneWay: false, limit: 0, fareDist: false, weekend: [], restTph: [], shift: 0,
-+export const NO_OWN: Omit<LineOwn, "busRow"> = { auto: new Float64Array(0), fast: false, tram: false, loopKind: 0, runsOn: undefined, oneWay: false, limit: 0, fareDist: false, tourist: false, seatsOnly: false, busSeats: 0, weekend: [], restTph: [], shift: 0,
++export const NO_OWN: Omit<LineOwn, "busRow"> = { auto: new Float64Array(0), fast: false, tram: false, loopKind: 0, runsOn: undefined, oneWay: false, limit: 0, fareDist: false, tourist: false, seatsOnly: false, oneDir: false, busSeats: 0, weekend: [], restTph: [], shift: 0,
    tphP: [], runRates: [], periods: 0, periodsOwn: 0, hours: [], hoursOwn: false, rows: { figs: [], weekend: [] } };
  
  /** a deep line's own calls, `w` its `weekendsOf` entry */
-@@ -278,7 +286,7 @@ export function lineOwnOf(a: TrackApi, id: number, w: [Float64Array, Float64Arra
+@@ -278,7 +288,7 @@ export function lineOwnOf(a: TrackApi, id: number, w: [Float64Array, Float64Arra
    const ro = a.line_runs_on(id);
    const runsOn: [number, number] | undefined = ro.length >= 2 && (ro[0] >= 0 || ro[1] >= 0) ? [ro[0], ro[1]] : undefined;
    return {
 -    auto: a.line_auto(id), fast: a.line_fast(id), tram: a.line_tram(id), loopKind: a.line_loop(id), runsOn, oneWay: a.line_one_way(id), limit: a.line_limit(id), fareDist: a.line_fare_dist(id), weekend: weekendOf(w[0]), restTph: [...a.line_tph_rest(id)], shift: a.line_shift(id), runRates: Array.from(a.line_run_rates(id)),
-+    auto: a.line_auto(id), fast: a.line_fast(id), tram: a.line_tram(id), loopKind: a.line_loop(id), runsOn, oneWay: a.line_one_way(id), limit: a.line_limit(id), fareDist: a.line_fare_dist(id), tourist: a.line_tourist(id), seatsOnly: a.line_seats_only(id), busSeats: a.line_bus_seats(id), weekend: weekendOf(w[0]), restTph: [...a.line_tph_rest(id)], shift: a.line_shift(id), runRates: Array.from(a.line_run_rates(id)),
++    auto: a.line_auto(id), fast: a.line_fast(id), tram: a.line_tram(id), loopKind: a.line_loop(id), runsOn, oneWay: a.line_one_way(id), limit: a.line_limit(id), fareDist: a.line_fare_dist(id), tourist: a.line_tourist(id), seatsOnly: a.line_seats_only(id), oneDir: a.line_one_dir(id), busSeats: a.line_bus_seats(id), weekend: weekendOf(w[0]), restTph: [...a.line_tph_rest(id)], shift: a.line_shift(id), runRates: Array.from(a.line_run_rates(id)),
      ...periodsOf(a, id, w[1]),
    };
  }
-@@ -290,7 +298,7 @@ export function lineIssue(a: TrackApi, li: ArrayLike<number>, i: number): string
+@@ -290,7 +300,7 @@ export function lineIssue(a: TrackApi, li: ArrayLike<number>, i: number): string
  
  /** a line's row from its `lines_info` entry at `i` and what was read of it (the state read's, and a patch's line new to the page) */
  export function lineRowOf(li: ArrayLike<number>, i: number, r: Omit<LineRead, "i" | "bus" | "prev" | "fresh">, issue: string | undefined): ClockLine {
 -  const { id, ok, running, heavy, upkeep, auto, fast, tram, loopKind, runsOn, oneWay, limit, fareDist, weekend, restTph, shift, tphP, runRates, periods, periodsOwn, hours, hoursOwn, daily, rows, busRow } = r;
-+  const { id, ok, running, heavy, upkeep, auto, fast, tram, loopKind, runsOn, oneWay, limit, fareDist, tourist, seatsOnly, busSeats, weekend, restTph, shift, tphP, runRates, periods, periodsOwn, hours, hoursOwn, daily, rows, busRow } = r;
++  const { id, ok, running, heavy, upkeep, auto, fast, tram, loopKind, runsOn, oneWay, limit, fareDist, tourist, seatsOnly, oneDir, busSeats, weekend, restTph, shift, tphP, runRates, periods, periodsOwn, hours, hoursOwn, daily, rows, busRow } = r;
    const broken = li[i + LINE_COL.broken] === 1;
    const t3 = (k: number) => [li[i + k], li[i + k + 1], li[i + k + 2]] as [number, number, number];
    return {
-@@ -317,6 +325,7 @@ export function lineRowOf(li: ArrayLike<number>, i: number, r: Omit<LineRead, "i
+@@ -317,6 +327,7 @@ export function lineRowOf(li: ArrayLike<number>, i: number, r: Omit<LineRead, "i
      oneStops: heavy.oneStops,
      ...(heavy.vias.length ? { vias: heavy.vias } : {}),
      ...(heavy.stopOnly.length ? { stopOnly: heavy.stopOnly } : {}),
@@ -6372,17 +6559,18 @@ index 29610f7..f7cb62c 100644
      ...(heavy.stopRuns.length ? { stopRuns: heavy.stopRuns } : {}),
      ...(heavy.stopPicks.length ? { stopPicks: heavy.stopPicks } : {}),
      ...(heavy.exact ? { exact: true as const } : {}),
-@@ -326,6 +335,9 @@ export function lineRowOf(li: ArrayLike<number>, i: number, r: Omit<LineRead, "i
+@@ -326,6 +337,10 @@ export function lineRowOf(li: ArrayLike<number>, i: number, r: Omit<LineRead, "i
      oneWay,
      limit,
      ...(fareDist ? { fareDist: true as const } : {}),
 +    ...(tourist ? { tourist: true as const } : {}),
 +    ...(seatsOnly ? { seatsOnly: true as const } : {}),
++    ...(oneDir ? { oneDir: true as const } : {}),
 +    ...(busSeats === 10 || busSeats === 50 ? { busSeats: busSeats as 10 | 50 } : {}),
      ...(weekend.length ? { weekend } : {}),
      restTph,
      tphP, runRates, periods, periodsOwn, hours, hoursOwn,
-@@ -696,6 +708,7 @@ export function readHeavy(a: TrackApi, id: number, ok: boolean): Heavy {
+@@ -696,6 +711,7 @@ export function readHeavy(a: TrackApi, id: number, ok: boolean): Heavy {
      oneStops: [...a.line_one_stops(id)],
      vias: [...a.line_vias(id)],
      stopOnly: [...a.line_stop_only(id)],
@@ -6466,6 +6654,98 @@ index 0000000..64fe258
 @@ -0,0 +1,2 @@
 +MOD (Pachimon) seated buses: LBS1, the bus lines with fixed seats and no standing
 +blocks: LBS1
+diff --git a/trainworld/sim/save-levels/PACHIMON-7-onedir.level b/trainworld/sim/save-levels/PACHIMON-7-onedir.level
+new file mode 100644
+index 0000000..b57e9ce
+--- /dev/null
++++ b/trainworld/sim/save-levels/PACHIMON-7-onedir.level
+@@ -0,0 +1,2 @@
++MOD (Pachimon) one-direction lines: LOD1, the lines whose trains carry riders one way only and go back empty
++blocks: LOD1
+diff --git a/trainworld/sim/src/demand/api/pass.rs b/trainworld/sim/src/demand/api/pass.rs
+index 1cac8f2..077a651 100644
+--- a/trainworld/sim/src/demand/api/pass.rs
++++ b/trainworld/sim/src/demand/api/pass.rs
+@@ -47,6 +47,7 @@ impl DemandApi {
+             st_tram: svc.st_tram.clone(),
+             back_stops: svc.back.clone(),
+             line_pier: svc.pier.clone(),
++            line_seated: svc.seated.clone(),
+             stop_street: svc.street.clone(),
+             bus_walks: svc.fold.as_ref().and_then(|f| f.walks.clone()),
+         };
+diff --git a/trainworld/sim/src/demand/api/service.rs b/trainworld/sim/src/demand/api/service.rs
+index d9c27fd..2d29be2 100644
+--- a/trainworld/sim/src/demand/api/service.rs
++++ b/trainworld/sim/src/demand/api/service.rs
+@@ -258,6 +258,8 @@ pub(crate) struct Service {
+     /// `Network::line_pier` and `Network::stop_street` (`set_stairs`, T-3888, T-4041).
+     pub(crate) pier: Vec<bool>,
+     pub(crate) street: Vec<bool>,
++    /// MOD (reserved seats): `Network::line_seated`, empty with none
++    pub(crate) seated: Vec<bool>,
+     /// T-4094: the bus stops merged along lines (`busmerge`); None where nothing merged, and the demand
+     /// network is the snapshot's.
+     pub(crate) fold: Option<Fold>,
+@@ -336,6 +338,8 @@ pub(crate) struct SvcInputs<'a> {
+     pub apart: &'a [u32],
+     pub bus: (&'a [u32], &'a [f32]),
+     pub tram: &'a [bool],
++    /// MOD (reserved seats): one flag per line, the seats-only lines (`Network::line_seated`), or empty
++    pub seated: &'a [bool],
+     pub pier: &'a (Vec<u8>, Vec<u8>),
+     pub back: &'a [u32],
+     pub on: &'a [u32],
+@@ -384,6 +388,7 @@ impl Service {
+             on,
+             pier: pier_lines(&i.pier.0, nl),
+             street,
++            seated: if i.seated.len() == nl && i.seated.iter().any(|&s| s) { i.seated.to_vec() } else { vec![] },
+             group: demand_groups(&st_map, n, i.complex),
+             ups: demand_ups(&st_map, n, i.ups),
+             passages: demand_passages(&st_map, i.passages),
+@@ -462,6 +467,7 @@ impl Service {
+             && self.on == o.on
+             && self.pier == o.pier
+             && self.street == o.street
++            && self.seated == o.seated
+             && self.islands == o.islands
+             && match (&self.fold, &o.fold) {
+                 (None, None) => true,
+diff --git a/trainworld/sim/src/demand/api/setup.rs b/trainworld/sim/src/demand/api/setup.rs
+index 5b673b6..17698ef 100644
+--- a/trainworld/sim/src/demand/api/setup.rs
++++ b/trainworld/sim/src/demand/api/setup.rs
+@@ -254,8 +254,10 @@ impl DemandApi {
+             return Err("a stop names a station that is not in the list".into());
+         }
+         NetInputs { stations: ns, lines: nl, stops: nstops, complex: &self.complex_in, ups: &self.ups_in, bus_n: &self.bus_in.0, tram: &self.tram_in, pier: &self.pier_in, back: &self.back_in, on: &self.on_in, span: &self.span_in, gaps: &self.gaps_in, islands: &self.islands_in }.check()?;
+-        let tram_line: Vec<bool> = if self.tram_in.len() == nl { self.tram_in.iter().map(|&f| f != 0).collect() } else { vec![] };
+-        let inp = SvcInputs { complex: &self.complex_in, ups: &self.ups_in, passages: &self.passages_in, apart: &self.apart_in, bus: (&self.bus_in.0, &self.bus_in.1), tram: &tram_line, pier: &self.pier_in, back: &self.back_in, on: &self.on_in, span: &self.span_in, gaps: &self.gaps_in, islands: &self.islands_in };
++        let tram_line: Vec<bool> = if self.tram_in.len() == nl { self.tram_in.iter().map(|&f| f & 1 != 0).collect() } else { vec![] };
++        // MOD (reserved seats): bit 2 of a line's flag, its seats-only lines
++        let seated_line: Vec<bool> = if tram_line.is_empty() { vec![] } else { self.tram_in.iter().map(|&f| f & 2 != 0).collect() };
++        let inp = SvcInputs { complex: &self.complex_in, ups: &self.ups_in, passages: &self.passages_in, apart: &self.apart_in, bus: (&self.bus_in.0, &self.bus_in.1), tram: &tram_line, seated: &seated_line, pier: &self.pier_in, back: &self.back_in, on: &self.on_in, span: &self.span_in, gaps: &self.gaps_in, islands: &self.islands_in };
+         let mut svc = Service::build(st_xy, line_off, stops, times, tph, cars, &inp, (self.base.station_merge_m, self.base.bus_merge_m));
+         if let Some(f) = svc.fold.as_mut() {
+             let mass: Vec<f32> = self.city.pop.iter().zip(&self.city.jobs).map(|(a, b)| a + b).collect();
+diff --git a/trainworld/sim/src/demand/intercity/setup.rs b/trainworld/sim/src/demand/intercity/setup.rs
+index fbd3c8b..fe1eca1 100644
+--- a/trainworld/sim/src/demand/intercity/setup.rs
++++ b/trainworld/sim/src/demand/intercity/setup.rs
+@@ -612,8 +612,10 @@ impl IntercityApi {
+             return Err("intercity network arrays disagree".into());
+         };
+         crate::demand::api::NetInputs { stations: st_xy.len() / 2, lines: line_n.len(), stops: stops.len(), complex: &self.complex_in, ups: &self.ups_in, bus_n: &self.bus_in.0, tram: &self.tram_in, pier: &self.pier_in, back: &self.back_in, on: &self.on_in, span: &self.span_in, gaps: &self.gaps_in, islands: &self.islands_in }.check()?;
+-        let tram_line: Vec<bool> = if self.tram_in.len() == line_n.len() { self.tram_in.iter().map(|&f| f != 0).collect() } else { vec![] };
+-        let inp = crate::demand::api::SvcInputs { complex: &self.complex_in, ups: &self.ups_in, passages: &self.passages_in, apart: &self.apart_in, bus: (&self.bus_in.0, &self.bus_in.1), tram: &tram_line, pier: &self.pier_in, back: &self.back_in, on: &self.on_in, span: &self.span_in, gaps: &self.gaps_in, islands: &self.islands_in };
++        let tram_line: Vec<bool> = if self.tram_in.len() == line_n.len() { self.tram_in.iter().map(|&f| f & 1 != 0).collect() } else { vec![] };
++        // MOD (reserved seats): bit 2 of a line's flag, its seats-only lines
++        let seated_line: Vec<bool> = if tram_line.is_empty() { vec![] } else { self.tram_in.iter().map(|&f| f & 2 != 0).collect() };
++        let inp = crate::demand::api::SvcInputs { complex: &self.complex_in, ups: &self.ups_in, passages: &self.passages_in, apart: &self.apart_in, bus: (&self.bus_in.0, &self.bus_in.1), tram: &tram_line, seated: &seated_line, pier: &self.pier_in, back: &self.back_in, on: &self.on_in, span: &self.span_in, gaps: &self.gaps_in, islands: &self.islands_in };
+         // T-4094: the market has no cells, so a run's stops share its figures equally
+         let svc = Service::build(st_xy, off, stops, times, tph, cars, &inp, (self.base.station_merge_m, self.base.bus_merge_m));
+         // T-124: as `DemandApi::set_network`, access is kept with the layout and a period with
 diff --git a/trainworld/sim/src/demand/kernel/access.rs b/trainworld/sim/src/demand/kernel/access.rs
 index e11f67c..aa9d9cf 100644
 --- a/trainworld/sim/src/demand/kernel/access.rs
@@ -6481,7 +6761,7 @@ index e11f67c..aa9d9cf 100644
          }
          let (sx, sy) = (net.st_x[s], net.st_y[s]);
 diff --git a/trainworld/sim/src/demand/kernel/search.rs b/trainworld/sim/src/demand/kernel/search.rs
-index 2a8c520..cac346f 100644
+index 2a8c520..6c42439 100644
 --- a/trainworld/sim/src/demand/kernel/search.rs
 +++ b/trainworld/sim/src/demand/kernel/search.rs
 @@ -69,7 +69,7 @@ pub struct Graph {
@@ -6493,7 +6773,19 @@ index 2a8c520..cac346f 100644
      /// line's is 1; with it, `rn_km` is filled whatever the curve.
      pub rn_base_mul: Shared<f32>,
      /// Per-station base fare multiplier (`set_base_at`, relative to the population's own); empty: all 1.
-@@ -1029,8 +1029,8 @@ pub(super) fn trip_km_in<I: Id>(g: &Graph, st: Strategy, dst: usize, next: &[I],
+@@ -381,8 +381,9 @@ pub fn build_graph(net: &Network, p: &Params) -> Graph {
+         let h = net.line_headway_min[l][p.period];
+         if is_bus[l] { h.max(2.0 * super::super::network::BUS_MIN_WAIT_MIN) } else { h }
+     };
+-    let rn_busw: Vec<f32> = if is_bus.iter().any(|&b| b) {
+-        rn_line.iter().map(|&l| if is_bus[l as usize] { super::super::network::BUS_RIDE_WEIGHT } else { 1.0 }).collect()
++    // MOD (reserved seats): and a seats-only line's `SEATED_RIDE_WEIGHT`
++    let rn_busw: Vec<f32> = if is_bus.iter().any(|&b| b) || !net.line_seated.is_empty() {
++        rn_line.iter().map(|&l| if is_bus[l as usize] { super::super::network::BUS_RIDE_WEIGHT } else if net.seated_line(l as usize) { super::super::network::SEATED_RIDE_WEIGHT } else { 1.0 }).collect()
+     } else {
+         vec![]
+     };
+@@ -1029,8 +1030,8 @@ pub(super) fn trip_km_in<I: Id>(g: &Graph, st: Strategy, dst: usize, next: &[I],
  }
  
  /// T-3578: each node's base multiplier towards `dst` under strategy `st`, into `mb` (node ids, change
@@ -6504,7 +6796,7 @@ index 2a8c520..cac346f 100644
  /// 0 at `dst`, where nothing is ridden. Exact on a single route; where riders split after a line, the
  /// mean of the branches' largest is taken before that line's own, a little under the mean of each
  /// rider's largest. Needs `g.rn_base_mul`.
-@@ -1039,37 +1039,16 @@ pub fn trip_base_mul(g: &Graph, st: Strategy, dst: usize, mb: &mut Vec<f32>, dep
+@@ -1039,37 +1040,16 @@ pub fn trip_base_mul(g: &Graph, st: Strategy, dst: usize, mb: &mut Vec<f32>, dep
  }
  
  pub(super) fn trip_base_mul_in<I: Id>(g: &Graph, st: Strategy, dst: usize, next: &[I], order: &[I], mb: &mut Vec<f32>, dep: &mut Vec<(u32, f32)>) {
@@ -6552,9 +6844,18 @@ index 2a8c520..cac346f 100644
  }
  
 diff --git a/trainworld/sim/src/demand/kernel/tests.rs b/trainworld/sim/src/demand/kernel/tests.rs
-index 244d8b9..320312e 100644
+index 244d8b9..7c31862 100644
 --- a/trainworld/sim/src/demand/kernel/tests.rs
 +++ b/trainworld/sim/src/demand/kernel/tests.rs
+@@ -19,7 +19,7 @@ fn common_test_net(lines: &[&[u32]], tph: &[f32], ride: &[f32]) -> Network {
+         hop_min: vec![], hop_back: vec![], line_speed_kmh: vec![0.0; lines.len()],
+         line_headway_min: tph.iter().map(|t| [if *t > 0.0 { 60.0 / t } else { f32::INFINITY }; network::PERIODS]).collect(),
+         line_seats: vec![100.0; lines.len()], line_rated: vec![], line_crush: vec![200.0; lines.len()],
+-        st_group: vec![], stop_x: vec![], stop_y: vec![], line_on: vec![], span: vec![], gap_f: vec![], rn_island: vec![], st_ups: vec![], st_passage: vec![], st_apart: vec![], catches: vec![], st_bus: vec![], st_tram: vec![], back_stops: vec![], line_pier: vec![], stop_street: vec![], bus_walks: None,
++        st_group: vec![], stop_x: vec![], stop_y: vec![], line_on: vec![], span: vec![], gap_f: vec![], rn_island: vec![], st_ups: vec![], st_passage: vec![], st_apart: vec![], catches: vec![], st_bus: vec![], st_tram: vec![], back_stops: vec![], line_seated: vec![], line_pier: vec![], stop_street: vec![], bus_walks: None,
+     };
+     for (l, stops) in lines.iter().enumerate() {
+         net.line_stops.extend_from_slice(stops);
 @@ -622,13 +622,13 @@ fn a_feeders_share_of_the_fare_curve_extra_goes_by_its_km() {
      }
  }
@@ -6615,6 +6916,158 @@ index 244d8b9..320312e 100644
      }
      // two lines on one track and stops from 0 to 2, 6 and 12 trains an hour: one evenly spaced
      // service, riders split a third and two thirds by trains an hour (T-4050), and so does the base's
+@@ -852,7 +853,7 @@ fn a_circle_rides_the_short_way_through_its_first_stop() {
+             line_name: vec![String::new()], line_off: vec![0, 7], line_stops: stops.to_vec(),
+             hop_min: ride, hop_back: back, line_speed_kmh: vec![0.0],
+             line_headway_min: vec![[5.0; network::PERIODS]], line_seats: vec![100.0], line_rated: vec![], line_crush: vec![200.0],
+-            st_group: vec![], stop_x: vec![], stop_y: vec![], line_on: if wrap { vec![[0, 1]] } else { vec![] }, span: vec![], gap_f: vec![], rn_island: vec![], st_ups: vec![], st_passage: vec![], st_apart: vec![], catches: vec![], st_bus: vec![], st_tram: vec![], back_stops: vec![], line_pier: vec![], stop_street: vec![], bus_walks: None,
++            st_group: vec![], stop_x: vec![], stop_y: vec![], line_on: if wrap { vec![[0, 1]] } else { vec![] }, span: vec![], gap_f: vec![], rn_island: vec![], st_ups: vec![], st_passage: vec![], st_apart: vec![], catches: vec![], st_bus: vec![], st_tram: vec![], back_stops: vec![], line_seated: vec![], line_pier: vec![], stop_street: vec![], bus_walks: None,
+         }
+     };
+     let g = build_graph(&ring(true), &p);
+@@ -920,7 +921,7 @@ fn split_line_rides_through_carry_on_end() {
+             st_group: vec![], stop_x: vec![], stop_y: vec![],
+             line_on: if carry { vec![[2, NONE], [0, NONE]] } else { vec![] },
+             span: vec![], gap_f: vec![], rn_island: vec![], st_ups: vec![], st_passage: vec![], st_apart: vec![],
+-            catches: vec![], st_bus: vec![], st_tram: vec![], back_stops: vec![], line_pier: vec![], stop_street: vec![], bus_walks: None,
++            catches: vec![], st_bus: vec![], st_tram: vec![], back_stops: vec![], line_seated: vec![], line_pier: vec![], stop_street: vec![], bus_walks: None,
+         };
+         // route nodes: line 0 run 0 = 0..3, run 1 = 3..6; line 1 run 0 = 6..9, run 1 = 9..12
+         net.span = (0..network::PERIODS).flat_map(|_| (0..12).map(|r| if r < 3 || (6..9).contains(&r) { 1.0 } else { -1.0 })).collect();
+@@ -957,7 +958,7 @@ fn one_ended_carry_on_rides_into_way_back() {
+         line_name: vec![String::new()], line_off: vec![0, 3], line_stops: vec![0, 1, 2],
+         hop_min: vec![2.0, 2.0, 0.5], hop_back: vec![0.0, 2.0, 2.0], line_speed_kmh: vec![0.0],
+         line_headway_min: vec![[5.0; network::PERIODS]], line_seats: vec![100.0], line_rated: vec![], line_crush: vec![200.0],
+-        st_group: vec![], stop_x: vec![], stop_y: vec![], line_on: vec![[1, NONE]], span: vec![], gap_f: vec![], rn_island: vec![], st_ups: vec![], st_passage: vec![], st_apart: vec![], catches: vec![], st_bus: vec![], st_tram: vec![], back_stops: vec![], line_pier: vec![], stop_street: vec![], bus_walks: None,
++        st_group: vec![], stop_x: vec![], stop_y: vec![], line_on: vec![[1, NONE]], span: vec![], gap_f: vec![], rn_island: vec![], st_ups: vec![], st_passage: vec![], st_apart: vec![], catches: vec![], st_bus: vec![], st_tram: vec![], back_stops: vec![], line_seated: vec![], line_pier: vec![], stop_street: vec![], bus_walks: None,
+     };
+     let g = build_graph(&net, &p);
+     let s = g.n_st;
+@@ -987,7 +988,7 @@ fn a_passed_stop_boards_and_alights_nobody() {
+         line_name: vec![String::new()], line_off: vec![0, 3], line_stops: vec![0, 1, 2],
+         hop_min: vec![2.0, 2.0, 0.0], hop_back: vec![0.0, 1.5, 1.5], line_speed_kmh: vec![0.0],
+         line_headway_min: vec![[5.0; network::PERIODS]], line_seats: vec![100.0], line_rated: vec![], line_crush: vec![200.0],
+-        st_group: vec![], stop_x: vec![], stop_y: vec![], line_on: vec![], span: vec![], gap_f: vec![], rn_island: vec![], st_ups: vec![], st_passage: vec![], st_apart: vec![], catches: vec![], st_bus: vec![], st_tram: vec![], back_stops: vec![], line_pier: vec![], stop_street: vec![], bus_walks: None,
++        st_group: vec![], stop_x: vec![], stop_y: vec![], line_on: vec![], span: vec![], gap_f: vec![], rn_island: vec![], st_ups: vec![], st_passage: vec![], st_apart: vec![], catches: vec![], st_bus: vec![], st_tram: vec![], back_stops: vec![], line_seated: vec![], line_pier: vec![], stop_street: vec![], bus_walks: None,
+     };
+     // route nodes: run 0 = 0..3 (stations 0, 1, 2), run 1 = 3..6 (2, 1, 0)
+     net.span = (0..network::PERIODS).flat_map(|_| (0..6).map(|r| if r == 4 { -1.0 } else { 1.0 })).collect();
+@@ -1015,7 +1016,7 @@ fn only_net(at_1: f32) -> Network {
+         line_name: vec![String::new()], line_off: vec![0, 3], line_stops: vec![0, 1, 2],
+         hop_min: vec![2.0, 2.0, 0.0], hop_back: vec![0.0, 2.0, 2.0], line_speed_kmh: vec![0.0],
+         line_headway_min: vec![[5.0; network::PERIODS]], line_seats: vec![100.0], line_rated: vec![], line_crush: vec![200.0],
+-        st_group: vec![], stop_x: vec![], stop_y: vec![], line_on: vec![], span: vec![], gap_f: vec![], rn_island: vec![], st_ups: vec![], st_passage: vec![], st_apart: vec![], catches: vec![], st_bus: vec![], st_tram: vec![], back_stops: vec![], line_pier: vec![], stop_street: vec![], bus_walks: None,
++        st_group: vec![], stop_x: vec![], stop_y: vec![], line_on: vec![], span: vec![], gap_f: vec![], rn_island: vec![], st_ups: vec![], st_passage: vec![], st_apart: vec![], catches: vec![], st_bus: vec![], st_tram: vec![], back_stops: vec![], line_seated: vec![], line_pier: vec![], stop_street: vec![], bus_walks: None,
+     };
+     // route nodes: run 0 = 0..3 (stations 0, 1, 2), run 1 = 3..6 (2, 1, 0); stop 1 is 1 and 4
+     net.span = (0..network::PERIODS).flat_map(|_| (0..6).map(move |r| if r == 1 || r == 4 { at_1 } else { 1.0 })).collect();
+@@ -1770,7 +1771,7 @@ fn a_lollipop_line_changes_onto_itself_at_its_junction() {
+             line_name: vec![String::new()], line_off: vec![0, n as u32], line_stops: stops,
+             hop_min: (0..n).map(|k| if k + 1 < n { 2.0 } else { 0.0 }).collect(), hop_back: vec![], line_speed_kmh: vec![0.0],
+             line_headway_min: vec![[5.0; network::PERIODS]], line_seats: vec![100.0], line_rated: vec![], line_crush: vec![200.0],
+-            st_group: vec![], stop_x: vec![], stop_y: vec![], line_on: vec![], span: vec![], gap_f: vec![], rn_island: vec![], st_ups: vec![], st_passage: vec![], st_apart: vec![], catches: vec![], st_bus: vec![], st_tram: vec![], back_stops: vec![], line_pier: vec![], stop_street: vec![], bus_walks: None,
++            st_group: vec![], stop_x: vec![], stop_y: vec![], line_on: vec![], span: vec![], gap_f: vec![], rn_island: vec![], st_ups: vec![], st_passage: vec![], st_apart: vec![], catches: vec![], st_bus: vec![], st_tram: vec![], back_stops: vec![], line_seated: vec![], line_pier: vec![], stop_street: vec![], bus_walks: None,
+         }
+     };
+     let g = build_graph(&lolly(true), &p);
+@@ -1832,7 +1833,7 @@ fn bent_line(gap: f32) -> Network {
+         line_name: vec![String::new()], line_off: vec![0, 7], line_stops: (0..7).collect(),
+         hop_min: vec![3.0, 6.0, 6.0, 6.0, 6.0, 3.0, 0.0], hop_back: vec![], line_speed_kmh: vec![0.0],
+         line_headway_min: vec![[5.0; network::PERIODS]], line_seats: vec![100.0], line_rated: vec![], line_crush: vec![200.0],
+-        st_group: vec![], stop_x: vec![], stop_y: vec![], line_on: vec![], span: vec![], gap_f: vec![], rn_island: vec![], st_ups: vec![], st_passage: vec![], st_apart: vec![], catches: vec![], st_bus: vec![], st_tram: vec![], back_stops: vec![], line_pier: vec![], stop_street: vec![], bus_walks: None,
++        st_group: vec![], stop_x: vec![], stop_y: vec![], line_on: vec![], span: vec![], gap_f: vec![], rn_island: vec![], st_ups: vec![], st_passage: vec![], st_apart: vec![], catches: vec![], st_bus: vec![], st_tram: vec![], back_stops: vec![], line_seated: vec![], line_pier: vec![], stop_street: vec![], bus_walks: None,
+     }
+ }
+ 
+@@ -2917,7 +2918,7 @@ fn leaf_stations_leave_every_strategy_as_it_was() {
+             line_name: vec![String::new()], line_off: vec![0, 7], line_stops: vec![0, 1, 2, 3, 4, 5, 0],
+             hop_min: (0..7).map(|k| if k < 6 { 2.0 } else if wrap { 0.5 } else { 0.0 }).collect(), hop_back: vec![], line_speed_kmh: vec![0.0],
+             line_headway_min: vec![[5.0; network::PERIODS]], line_seats: vec![100.0], line_rated: vec![], line_crush: vec![200.0],
+-            st_group: vec![], stop_x: vec![], stop_y: vec![], line_on: if wrap { vec![[0, 1]] } else { vec![] }, span: vec![], gap_f: vec![], rn_island: vec![], st_ups: vec![], st_passage: vec![], st_apart: vec![], catches: vec![], st_bus: vec![], st_tram: vec![], back_stops: vec![], line_pier: vec![], stop_street: vec![], bus_walks: None,
++            st_group: vec![], stop_x: vec![], stop_y: vec![], line_on: if wrap { vec![[0, 1]] } else { vec![] }, span: vec![], gap_f: vec![], rn_island: vec![], st_ups: vec![], st_passage: vec![], st_apart: vec![], catches: vec![], st_bus: vec![], st_tram: vec![], back_stops: vec![], line_seated: vec![], line_pier: vec![], stop_street: vec![], bus_walks: None,
+         }
+     };
+     let nets = [network::synth_network(), ring(true), ring(false), common_test_net(&[&[0, 1, 2, 3], &[0, 1, 2]], &[6.0, 12.0], &[2.0, 3.0])];
+@@ -3021,7 +3022,7 @@ fn t6545_end_loop_stem_wait_is_half_headway_loop_is_own() {
+         line_name: vec![String::new()], line_off: vec![0, n as u32], line_stops: stops,
+         hop_min: (0..n).map(|k| if k + 1 < n { 2.0 } else { 0.0 }).collect(), hop_back: vec![], line_speed_kmh: vec![0.0],
+         line_headway_min: vec![[10.0; network::PERIODS]], line_seats: vec![100.0], line_rated: vec![], line_crush: vec![200.0],
+-        st_group: vec![], stop_x: vec![], stop_y: vec![], line_on: vec![], span: vec![], gap_f: vec![], rn_island: vec![], st_ups: vec![], st_passage: vec![], st_apart: vec![], catches: vec![], st_bus: vec![], st_tram: vec![], back_stops: vec![], line_pier: vec![], stop_street: vec![], bus_walks: None,
++        st_group: vec![], stop_x: vec![], stop_y: vec![], line_on: vec![], span: vec![], gap_f: vec![], rn_island: vec![], st_ups: vec![], st_passage: vec![], st_apart: vec![], catches: vec![], st_bus: vec![], st_tram: vec![], back_stops: vec![], line_seated: vec![], line_pier: vec![], stop_street: vec![], bus_walks: None,
+     };
+     let g = build_graph(&net, &p);
+     // Run 0: 0..8 (T0->T1 at 0, J->L1 at 2); Run 1: 8..16 (T0->T1 at 8, J->L2 at 10).
+@@ -3101,3 +3102,25 @@ fn trip_limit_agrees_in_choice_income_and_routes() {
+     let l = assign(&g, &skims(&g, &p), &[1.; 16]);
+     assert!(l.rn_fare_x.iter().all(|x| x.is_finite()));
+ }
++
++/// MOD (reserved seats): of two lines alike from 0 to 1, more riders take the seats-only one, and the more the longer
++/// the ride: its minutes weigh `SEATED_RIDE_WEIGHT`.
++#[test]
++fn long_trips_lean_to_a_seats_only_line() {
++    let p = common_test_params();
++    let seated_share = |ride: f32| {
++        let mut net = common_test_net(&[&[0, 1], &[0, 1]], &[6.0, 6.0], &[ride, ride]);
++        net.line_seated = vec![false, true];
++        let g = build_graph(&net, &p);
++        let sk = skims(&g, &p);
++        let mut od = vec![0.0; g.n_st * g.n_st];
++        od[1] = 100.0;
++        let loads = assign(&g, &sk, &od);
++        let (plain, seated) = (loads.rn_board[0], loads.rn_board[4]);
++        assert!((plain + seated - 100.0).abs() < 1e-3, "{plain} {seated}");
++        seated / 100.0
++    };
++    let (short, long) = (seated_share(3.0), seated_share(60.0));
++    // a short ride takes whichever comes first; a long one waits for the seats
++    assert!(short >= 0.5 && short < 0.6 && long > 0.9, "short {short}, long {long}");
++}
+diff --git a/trainworld/sim/src/demand/network.rs b/trainworld/sim/src/demand/network.rs
+index d58d9be..3b14d73 100644
+--- a/trainworld/sim/src/demand/network.rs
++++ b/trainworld/sim/src/demand/network.rs
+@@ -21,6 +21,10 @@ pub const BUS_CROWD_START: f32 = 0.85;
+ /// Perceived minutes per real minute in a bus's or BRT bus's seat, against 1 on a train or tram (Anita 2026-11-24,
+ /// T-4224: "a 1.1x bus minute mult, can maybe adjust more later"). Crowding multiplies it.
+ pub const BUS_RIDE_WEIGHT: f32 = 1.1;
++/// MOD (reserved seats): perceived minutes per real minute in a seat of a seats-only line, against 1 on another train:
++/// a sure seat makes a long ride easier, so riders going far choose it before a crowded line of the same time, and the
++/// longer the ride the more (a 60-minute ride counts 12 minutes shorter, a 5-minute one 1).
++pub const SEATED_RIDE_WEIGHT: f32 = 0.8;
+ /// The least a bus line's expected wait counts, however often it runs (Anita 2026-11-24, T-4224: "waits at least 2
+ /// minutes"). A line's headway counts as at least twice this, which is also what its boarding share is worked from.
+ pub const BUS_MIN_WAIT_MIN: f32 = 2.0;
+@@ -104,6 +108,9 @@ pub struct Network {
+     /// T-3888: per line, whether it is a ferry, whose trips pay no stairs (`Params::train_in_min`).
+     /// Empty: none is.
+     pub line_pier: Vec<bool>,
++    /// MOD (reserved seats): per line, whether it takes seated riders only, whose rides weigh `SEATED_RIDE_WEIGHT` (a
++    /// long trip leans to it the more). Empty: none does.
++    pub line_seated: Vec<bool>,
+     /// T-4041: per stop (parallel to `line_stops`), whether it is a tram stop on the street, where a
+     /// trip pays no boarding cost (both runs take the listed stop's). Empty: none is.
+     pub stop_street: Vec<bool>,
+@@ -138,6 +145,11 @@ impl Network {
+     pub fn line_tph(&self, l: usize, period: usize) -> f32 {
+         60.0 / self.line_headway_min[l][period]
+     }
++    /// MOD (reserved seats): whether line `l` takes seated riders only (`line_seated`).
++    #[inline]
++    pub fn seated_line(&self, l: usize) -> bool {
++        self.line_seated.get(l).copied().unwrap_or(false)
++    }
+     /// Whether station `s` is a bus stop only (T-1464).
+     #[inline]
+     pub fn bus_only(&self, s: usize) -> bool {
+@@ -310,6 +322,7 @@ pub fn synth_network() -> Network {
+         st_tram: vec![],
+         back_stops: vec![],
+         line_pier: vec![],
++        line_seated: vec![],
+         stop_street: vec![],
+         bus_walks: None,
+     };
 diff --git a/trainworld/sim/src/demand/trip.rs b/trainworld/sim/src/demand/trip.rs
 index fedb135..6f7f749 100644
 --- a/trainworld/sim/src/demand/trip.rs
@@ -6693,7 +7146,7 @@ index f9ed327..3fa37d0 100644
  pub const PARK_RIDE_MIN: f32 = 10.0;
  pub const WAITING_ROOM_WAIT: f32 = 0.8;
 diff --git a/trainworld/sim/src/track/bench.rs b/trainworld/sim/src/track/bench.rs
-index 006aee9..60d6fbb 100644
+index 006aee9..6d7e157 100644
 --- a/trainworld/sim/src/track/bench.rs
 +++ b/trainworld/sim/src/track/bench.rs
 @@ -214,7 +214,7 @@ pub fn synth(km: f64, stations: usize, lines: usize, seed: u64) -> Network {
@@ -6701,7 +7154,7 @@ index 006aee9..60d6fbb 100644
          let id = w.net.alloc_line();
          let tph = if express { [6.0, 3.0, 0.0] } else { [12.0, 6.0, 3.0] };
 -        let d = LineData { rows: 0, x: Default::default(), symbol: String::new(), trains: None, auto: None, name: format!("L{id}"), colour: 0, stops, path, tph, dwell_s: 30.0, turnaround_s: 180.0, cars: 0, fast: false, bus: None, ferry: None, group: 0, group_name: String::new(), group_look: Default::default(), outer: vec![], day: 0, one_way: false, loop_kind: super::net::LoopKind::None, limit: 0, weekend: Default::default(), only: vec![], fare_dist: false, exact: false, runs: [vec![], vec![]], vias: vec![], xo_drops: vec![], back: None };
-+        let d = LineData { tt: None, tourist: false, seats_only: false, bus_seats: 0, rows: 0, x: Default::default(), symbol: String::new(), trains: None, auto: None, name: format!("L{id}"), colour: 0, stops, path, tph, dwell_s: 30.0, turnaround_s: 180.0, cars: 0, fast: false, bus: None, ferry: None, group: 0, group_name: String::new(), group_look: Default::default(), outer: vec![], day: 0, one_way: false, loop_kind: super::net::LoopKind::None, limit: 0, weekend: Default::default(), only: vec![], fare_dist: false, exact: false, runs: [vec![], vec![]], vias: vec![], xo_drops: vec![], back: None };
++        let d = LineData { tt: None, tourist: false, seats_only: false, bus_seats: 0, one_dir: false, rows: 0, x: Default::default(), symbol: String::new(), trains: None, auto: None, name: format!("L{id}"), colour: 0, stops, path, tph, dwell_s: 30.0, turnaround_s: 180.0, cars: 0, fast: false, bus: None, ferry: None, group: 0, group_name: String::new(), group_look: Default::default(), outer: vec![], day: 0, one_way: false, loop_kind: super::net::LoopKind::None, limit: 0, weekend: Default::default(), only: vec![], fare_dist: false, exact: false, runs: [vec![], vec![]], vias: vec![], xo_drops: vec![], back: None };
          // (each line a full cycle, its turnbacks laid with it)
          let ok = { let op = super::wasm::mend::cycle_line(&mut w, id, d); w.apply(op).is_ok() };
          made += ok as usize;
@@ -7015,7 +7468,7 @@ index 42d8fe2..224c439 100644
  }
  
 diff --git a/trainworld/sim/src/track/net.rs b/trainworld/sim/src/track/net.rs
-index cd923d6..aaf61a7 100644
+index cd923d6..2d28dd9 100644
 --- a/trainworld/sim/src/track/net.rs
 +++ b/trainworld/sim/src/track/net.rs
 @@ -254,6 +254,11 @@ pub const DAY_UNKNOWN: u32 = 1;
@@ -7030,7 +7483,7 @@ index cd923d6..aaf61a7 100644
  
  /// T-4333: pack run 0 (`k0`) and run 1 (`k1`) stop-only kinds (each 0, `BOARD_ONLY`, or `ALIGHT_ONLY`) into one byte.
  #[inline]
-@@ -650,6 +655,15 @@ pub struct LineData {
+@@ -650,6 +655,19 @@ pub struct LineData {
      /// T-3758: its rides pay the distance fare where the game has fare zones (else zone fares).
      /// Saved in `LFD1`.
      pub fare_dist: bool,
@@ -7043,10 +7496,14 @@ index cd923d6..aaf61a7 100644
 +    /// MOD (seated buses): a bus line's fixed seat count, no standing (`BUS_SMALL_SEATS` or `BUS_LARGE_SEATS`); 0
 +    /// when it runs ordinary buses. Saved in `LBS1`.
 +    pub bus_seats: u8,
++    /// MOD (one-direction line): an open rail line whose trains carry riders one way only, first stop to last (run 0);
++    /// they go back empty (run 1), stopping only at the two ends to turn (`runs::one_dir_runs`) and taking nobody
++    /// (`service::build`). Ignored on a loop, a bus or a ferry. Saved in `LOD1`.
++    pub one_dir: bool,
      /// T-3980 (stage 11a of notes/T-3444-design/04-stops.md): editor mode for exact stops (`TrackApi::line_visits`).
      /// Saved in `LXS1`.
      pub exact: bool,
-@@ -666,6 +680,86 @@ pub struct LineData {
+@@ -666,6 +684,86 @@ pub struct LineData {
      pub xo_drops: Vec<[f64; 2]>,
      /// Kept return run (`Network::line_back`), stored once in the line record so every change and undo goes through `Op::Line`.
      pub back: Option<RoutedBack>,
@@ -7133,7 +7590,7 @@ index cd923d6..aaf61a7 100644
  }
  
  pub use crate::track::runs::{EXACT_ONLY, Pin, RunStop, Runs, exact_closed, exact_stops_has_new_dup, reclose_exact_loop, stops_closed};
-@@ -1197,6 +1291,9 @@ pub struct Network {
+@@ -1197,6 +1295,9 @@ pub struct Network {
      pub(super) stub_parts: std::collections::BTreeMap<u32, super::stubturn::StubTurns>,
      /// Derived: the track heading through the node.
      pub node_heading: Vec<f64>,
@@ -7143,7 +7600,7 @@ index cd923d6..aaf61a7 100644
      node_free: Vec<u32>,
  
      pub edge_alive: Vec<bool>,
-@@ -1276,6 +1373,8 @@ pub struct Network {
+@@ -1276,6 +1377,8 @@ pub struct Network {
      pub load_table: LoadTable,
      /// T-4013: per line, its boarding-only and getting-off-only stops (`LineData::only`).
      pub line_only: Vec<Vec<(u32, u8)>>,
@@ -7152,7 +7609,7 @@ index cd923d6..aaf61a7 100644
      /// T-3954 (05-sim section 6): per rail line, its return run where the partner lookup fails, routed once and kept
      /// (`Network::back_run`) until an edit touches the line, a stop of it, or a piece either run runs over; None where
      /// the return is the lookup, or none was found (then it is looked for again after every edit). Saved with the
-@@ -1287,6 +1386,12 @@ pub struct Network {
+@@ -1287,6 +1390,14 @@ pub struct Network {
      pub line_limit: Vec<u16>,
      /// T-3758: `LineData::fare_dist`.
      pub line_fare_dist: Vec<bool>,
@@ -7162,6 +7619,8 @@ index cd923d6..aaf61a7 100644
 +    pub line_seats_only: Vec<bool>,
 +    /// MOD (seated buses): `LineData::bus_seats`.
 +    pub line_bus_seats: Vec<u8>,
++    /// MOD (one-direction line): `LineData::one_dir`.
++    pub line_one_dir: Vec<bool>,
      /// T-3521: `LineData::weekend`.
      pub line_weekend: Vec<Weekend>,
      /// T-3521: each line's settled rates on weekends, as `line_tph` on weekdays
@@ -7288,7 +7747,7 @@ index b07e3e8..4cec316 100644
  /// Whether candidate `a` beats `b` when comparing automatic round-trip choices: quicker by more than
  /// 0.001 s wins, and fewer reversals only break a tie (reversal turnaround time is already in `cost_s`).
 diff --git a/trainworld/sim/src/track/net/cycle_tests.rs b/trainworld/sim/src/track/net/cycle_tests.rs
-index 12bd435..4da36b8 100644
+index 12bd435..25c2614 100644
 --- a/trainworld/sim/src/track/net/cycle_tests.rs
 +++ b/trainworld/sim/src/track/net/cycle_tests.rs
 @@ -165,7 +165,7 @@ fn t6021_exact_loops_keep_no_partway() {
@@ -7296,7 +7755,7 @@ index 12bd435..4da36b8 100644
      }
      let id = net.line_count() as u32;
 -    let d_exact = crate::track::net::LineData {
-+    let d_exact = crate::track::net::LineData { tt: None, tourist: false, seats_only: false, bus_seats: 0,
++    let d_exact = crate::track::net::LineData { tt: None, tourist: false, seats_only: false, bus_seats: 0, one_dir: false,
          rows: 0, x: Default::default(), symbol: String::new(), trains: None, auto: None, name: "EB".into(), colour: 0,
          stops: stops.clone(), path: around_lap.clone(), tph: [6.0, 3.0, 1.0], dwell_s: 30.0, turnaround_s: 180.0,
          cars: 0, fast: false, bus: None, ferry: None, group: 0, group_name: String::new(), group_look: Default::default(),
@@ -7305,12 +7764,12 @@ index 12bd435..4da36b8 100644
      }
      let cid = net.line_count() as u32;
 -    let mut dc = crate::track::net::LineData {
-+    let mut dc = crate::track::net::LineData { tt: None, tourist: false, seats_only: false, bus_seats: 0,
++    let mut dc = crate::track::net::LineData { tt: None, tourist: false, seats_only: false, bus_seats: 0, one_dir: false,
          rows: 0, x: Default::default(), symbol: String::new(), trains: None, auto: None, name: "EC".into(), colour: 0,
          stops: cstops.clone(), path: ring_lap.clone(), tph: [6.0, 3.0, 1.0], dwell_s: 30.0, turnaround_s: 180.0,
          cars: 0, fast: false, bus: None, ferry: None, group: 0, group_name: String::new(), group_look: Default::default(),
 diff --git a/trainworld/sim/src/track/net/edit.rs b/trainworld/sim/src/track/net/edit.rs
-index 853e4cb..108c061 100644
+index 853e4cb..07b5ca9 100644
 --- a/trainworld/sim/src/track/net/edit.rs
 +++ b/trainworld/sim/src/track/net/edit.rs
 @@ -43,8 +43,8 @@ impl LineData {
@@ -7319,12 +7778,23 @@ index 853e4cb..108c061 100644
              cars: _, fast: _, bus: _, ferry: _, group: _, group_name: _, group_look: _, outer: _, day: _, only: _,
 -            one_way: _, loop_kind: _, limit: _, weekend: _, rows: _, x: _, fare_dist: _, exact: _, runs: _, vias: _,
 -            xo_drops: _, back: _,
-+            one_way: _, loop_kind: _, limit: _, weekend: _, rows: _, x: _, fare_dist: _, tourist: _, seats_only: _, bus_seats: _, exact: _, runs: _, vias: _,
++            one_way: _, loop_kind: _, limit: _, weekend: _, rows: _, x: _, fare_dist: _, tourist: _, seats_only: _, bus_seats: _, one_dir: _, exact: _, runs: _, vias: _,
 +            xo_drops: _, back: _, tt: _,
          } = self;
          self.day = 0;
          (running || net.line_constructed(id)).then_some(self)
-@@ -563,6 +563,10 @@ impl Network {
+@@ -491,6 +491,10 @@ impl Network {
+                         d.runs = crate::track::runs::autofill(self, &d.runs, &d.stops, d.one_way, hint);
+                     }
+                 }
++                // MOD (one-direction line): its trains go back empty, stopping at the ends alone
++                if d.one_dir {
++                    crate::track::runs::one_dir_runs(&mut d.runs);
++                }
+                 d.sync_stops(self);
+                 let balloon = d.balloon();
+                 if d.exact && crate::track::runs::fill_exact_blanks(self, &mut d.runs, balloon) {
+@@ -563,6 +567,10 @@ impl Network {
                  } else {
                      d.only.iter().copied().filter(|x| super::only_valid(x.1) && all.contains(&x.0)).collect()
                  };
@@ -7335,17 +7805,18 @@ index 853e4cb..108c061 100644
                  self.line_one_way[i] = d.one_way;
                  if is_rail {
                      self.write_line_views(i, true);
-@@ -574,6 +578,9 @@ impl Network {
+@@ -574,6 +582,10 @@ impl Network {
                  self.line_kind[i] = kind;
                  self.line_limit[i] = d.limit;
                  self.line_fare_dist[i] = d.fare_dist;
 +                self.line_tourist[i] = d.tourist;
 +                self.line_seats_only[i] = d.seats_only;
 +                self.line_bus_seats[i] = d.bus_seats;
++                self.line_one_dir[i] = d.one_dir;
                  self.line_weekend[i] = d.weekend;
                  self.line_bus[i] = d.bus;
                  if let Some(r) = self.line_bus[i].as_mut() {
-@@ -608,6 +615,7 @@ impl Network {
+@@ -608,6 +620,7 @@ impl Network {
                  self.line_plats[i].clear();
                  self.line_beside[i] = false;
                  self.line_only[i].clear();
@@ -7353,13 +7824,14 @@ index 853e4cb..108c061 100644
                  if self.line_back[i].take().is_some() {
                      self.touch.backs.push(id);
                  }
-@@ -615,6 +623,9 @@ impl Network {
+@@ -615,6 +628,10 @@ impl Network {
                  self.line_kind[i] = LoopKind::None;
                  self.line_limit[i] = 0;
                  self.line_fare_dist[i] = false;
 +                self.line_tourist[i] = false;
 +                self.line_seats_only[i] = false;
 +                self.line_bus_seats[i] = 0;
++                self.line_one_dir[i] = false;
                  self.line_weekend[i] = Weekend::default();
                  self.set_autospace(i, false);
                  self.set_daily(i, None);
@@ -7387,7 +7859,7 @@ index 001fb61..bf189e3 100644
                  return held_gone;
              }
 diff --git a/trainworld/sim/src/track/net/service.rs b/trainworld/sim/src/track/net/service.rs
-index fbca29e..8581865 100644
+index fbca29e..02d9ceb 100644
 --- a/trainworld/sim/src/track/net/service.rs
 +++ b/trainworld/sim/src/track/net/service.rs
 @@ -288,6 +288,8 @@ impl Network {
@@ -7395,7 +7867,7 @@ index fbca29e..8581865 100644
              single_balloons_old: _, legacy_old: _, legacy_04: _, station_ways_old: _, conns_old: _, links_old: _,
              old_side_joins: _, move_plan: _, unmarked_crossovers: _, unmarked_branches: _,
 +            // MOD: the mod's own (sub platforms, typed timetables, tourist lines, reserved seats, seated buses)
-+            node_sub: _, line_tt: _, line_tourist: _, line_seats_only: _, line_bus_seats: _,
++            node_sub: _, line_tt: _, line_tourist: _, line_seats_only: _, line_bus_seats: _, line_one_dir: _,
          } = self;
          LineTables {
              line_tph: line_tph.clone(),
@@ -7422,7 +7894,7 @@ index bbb650e..f6f6e98 100644
              }
              return;
 diff --git a/trainworld/sim/src/track/net/store.rs b/trainworld/sim/src/track/net/store.rs
-index bfed94e..887b54b 100644
+index bfed94e..72356c5 100644
 --- a/trainworld/sim/src/track/net/store.rs
 +++ b/trainworld/sim/src/track/net/store.rs
 @@ -67,6 +67,7 @@ impl Network {
@@ -7433,7 +7905,7 @@ index bfed94e..887b54b 100644
              node_free: vec![],
              edge_alive: vec![],
              edge_a: vec![],
-@@ -118,11 +119,15 @@ impl Network {
+@@ -118,11 +119,16 @@ impl Network {
              line_plats: vec![],
              load_table: LoadTable::default(),
              line_only: vec![],
@@ -7446,10 +7918,11 @@ index bfed94e..887b54b 100644
 +            line_tourist: vec![],
 +            line_seats_only: vec![],
 +            line_bus_seats: vec![],
++            line_one_dir: vec![],
              line_weekend: vec![],
              line_tph_rest: vec![],
              rest_solved: false,
-@@ -369,6 +374,7 @@ impl Network {
+@@ -369,6 +375,7 @@ impl Network {
          let p = [a.min(b), a.max(b)];
          if !self.links.contains(&p) {
              self.links.push(p);
@@ -7457,7 +7930,7 @@ index bfed94e..887b54b 100644
          }
          true
      }
-@@ -377,6 +383,7 @@ impl Network {
+@@ -377,6 +384,7 @@ impl Network {
          let p = [a.min(b), a.max(b)];
          let n = self.links.len();
          self.links.retain(|&q| q != p);
@@ -7465,7 +7938,7 @@ index bfed94e..887b54b 100644
          self.links.len() != n
      }
      /// T-4048: the separated pairs (`apart`) whose two ends are both stations now.
-@@ -530,11 +537,15 @@ impl Network {
+@@ -530,11 +538,16 @@ impl Network {
          self.line_beside.push(false);
          self.line_plats.push(vec![]);
          self.line_only.push(vec![]);
@@ -7478,10 +7951,11 @@ index bfed94e..887b54b 100644
 +        self.line_tourist.push(false);
 +        self.line_seats_only.push(false);
 +        self.line_bus_seats.push(0);
++        self.line_one_dir.push(false);
          self.line_weekend.push(Weekend::default());
          self.line_rows.push(0);
          self.line_x.push(Extra::default());
-@@ -648,6 +659,7 @@ impl Network {
+@@ -648,6 +661,7 @@ impl Network {
                  xo_drops: self.line_xo_drops[i].clone(),
                  back: self.line_back[i].clone(),
                  only: self.line_only[i].clone(),
@@ -7489,17 +7963,18 @@ index bfed94e..887b54b 100644
                  one_way: self.line_one_way[i],
                  loop_kind: self.line_kind[i],
                  limit: self.line_limit[i],
-@@ -655,6 +667,9 @@ impl Network {
+@@ -655,6 +669,10 @@ impl Network {
                  rows: self.line_rows[i],
                  x: Extra { tph: self.extra_of(self.line_tph[i]), ..self.line_x[i] },
                  fare_dist: self.line_fare_dist[i],
 +                tourist: self.line_tourist[i],
 +                seats_only: self.line_seats_only[i],
 +                bus_seats: self.line_bus_seats[i],
++                one_dir: self.line_one_dir[i],
              }
          })
      }
-@@ -990,6 +1005,10 @@ impl Network {
+@@ -990,6 +1008,10 @@ impl Network {
          self.line_runs.get(l as usize).unwrap_or(&EMPTY)
      }
      /// T-4013: a line's boarding-only and getting-off-only stops (`LineData::only`).
@@ -7510,7 +7985,7 @@ index bfed94e..887b54b 100644
      pub fn line_only(&self, l: u32) -> &[(u32, u8)] {
          self.line_only.get(l as usize).map_or(&[], |v| &v[..])
      }
-@@ -997,6 +1016,14 @@ impl Network {
+@@ -997,6 +1019,14 @@ impl Network {
      pub fn stop_only(&self, l: u32, s: u32) -> u8 {
          self.line_only(l).iter().find(|x| x.0 == s).map_or(0, |x| x.1)
      }
@@ -7680,9 +8155,27 @@ index 1080697..9a46d55 100644
 +    }
 +}
 diff --git a/trainworld/sim/src/track/params.rs b/trainworld/sim/src/track/params.rs
-index 371b083..e3f6568 100644
+index 371b083..2091740 100644
 --- a/trainworld/sim/src/track/params.rs
 +++ b/trainworld/sim/src/track/params.rs
+@@ -18,7 +18,7 @@ pub const V_TOP: f64 = 160.0 / 3.6;
+ /// Top speed of a high-speed train and the cap on high-speed track, m/s (T-817).
+ pub const V_HSR: f64 = 320.0 / 3.6;
+ /// The lowest speed limit the player can put on a piece of track, km/h (T-3405), as on a line (T-2987).
+-pub const EDGE_LIMIT_MIN: u16 = 40;
++pub const EDGE_LIMIT_MIN: u16 = 20; // MOD: 20 km/h at the least (upstream 40)
+ /// Auto radius cap: the smallest whole-metre radius that already allows V_TOP
+ /// (ceil(44.44² / 1.1) = 1,796 m; T-008 rounds it to 1,800).
+ pub const R_CAP: f64 = 1796.0;
+@@ -77,7 +77,7 @@ pub const S_LEAST_V: f64 = 40.0 / 3.6;
+ /// pitch, not the ~170 m 160 km/h would take). Drawn crossovers keep the length the player draws.
+ pub const AUTO_XO_V: f64 = 55.0 / 3.6;
+ /// T-6124 (R73): top speed of a train running against its track's way more than `throat::THROAT_MAX_M` from where it
+-/// turns back, m/s (40 km/h, on-sight / restricted speed, matching `EDGE_LIMIT_MIN`).
++/// turns back, m/s (40 km/h, on-sight / restricted speed, upstream's `EDGE_LIMIT_MIN`).
+ pub const WRONG_WAY_V: f64 = 40.0 / 3.6;
+ /// Base length of a new end ease, m.
+ pub const EASE_M: f64 = 80.0;
 @@ -323,6 +323,10 @@ pub const LARGE_BOAT_PRICE: f64 = 50.0;
  pub const RUN_COST_BOAT_KM: f64 = 30.0;
  pub const SMALL_RUN_COST_BOAT_KM: f64 = 30.0;
@@ -7844,10 +8337,40 @@ index 18f1714..602aae1 100644
      /// track, a one-way station; None for any other node (a one-track station on double track,
      /// T-3332, is none). T-4770: on any number of tracks that all run the one way (`one_way_piece`), a one-track
 diff --git a/trainworld/sim/src/track/runs.rs b/trainworld/sim/src/track/runs.rs
-index 6c8b37d..45d09f5 100644
+index 6c8b37d..1dc2353 100644
 --- a/trainworld/sim/src/track/runs.rs
 +++ b/trainworld/sim/src/track/runs.rs
-@@ -574,6 +574,49 @@ pub fn autofill(net: &Network, old: &Runs, order: &[u32], one_way: bool, path_hi
+@@ -561,6 +561,29 @@ fn return_stops(outward: &[RunStop]) -> impl Iterator<Item = &RunStop> {
+     })
+ }
+ 
++/// MOD (one-direction line): run 1 of an open line whose trains carry riders one way only (`LineData::one_dir`): back
++/// from run 0's last stop to its first, stopping at nothing between, so its route is any the train can take back.
++/// Each end keeps run 1's own stop there where it had one (its platform). A loop, or a line of fewer than two stops,
++/// is left as it is. Whether anything changed.
++pub fn one_dir_runs(runs: &mut Runs) -> bool {
++    if runs[0].len() < 2 || exact_closed(&runs[0]) {
++        return false;
++    }
++    let (first, last) = (runs[0][0], runs[0][runs[0].len() - 1]);
++    if first.serves == last.serves {
++        return false;
++    }
++    let end = |at: Option<&RunStop>, of: &RunStop| {
++        at.filter(|s| s.serves == of.serves).copied().map(|s| RunStop { one: false, ..s }).unwrap_or(RunStop { serves: of.serves, ..RunStop::auto(of.node) })
++    };
++    let back = vec![end(runs[1].first(), &last), end(runs[1].last(), &first)];
++    if runs[1] == back {
++        return false;
++    }
++    runs[1] = back;
++    true
++}
++
+ /// Fill an empty run 1 on a two-way line before writing a non-empty return lap (simple: `autofill_in`,
+ /// exact: reversed run 0 as Auto stops).
+ pub(crate) fn seed_empty_lap1(net: &Network, d: &mut LineData, path: &[PathEntry], cx: &ComplexesOnce) {
+@@ -574,6 +597,49 @@ pub fn autofill(net: &Network, old: &Runs, order: &[u32], one_way: bool, path_hi
      autofill_in(net, old, order, one_way, path_hint, &ComplexesOnce::new())
  }
  
@@ -7897,7 +8420,7 @@ index 6c8b37d..45d09f5 100644
  /// A majority of reversed neighbours swaps which trip carries the player's platform choices.
  pub(crate) fn reversed_order(positions: impl Iterator<Item = usize>) -> bool {
      let mut previous = None;
-@@ -588,6 +631,14 @@ pub(crate) fn reversed_order(positions: impl Iterator<Item = usize>) -> bool {
+@@ -588,6 +654,14 @@ pub(crate) fn reversed_order(positions: impl Iterator<Item = usize>) -> bool {
  }
  
  pub(crate) fn autofill_in(net: &Network, old: &Runs, order: &[u32], one_way: bool, path_hint: PathHint<'_>, cx: &ComplexesOnce) -> Runs {
@@ -7930,7 +8453,7 @@ index d917b77..8d428d3 100644
          stored[1].insert(2, RunStop { serves: e_st, ..RunStop::auto(t_st) });
          let refilled = autofill_in(net, &stored, net.line_stops(both), false, PathHint::Run0(net.line_path(both)), &ComplexesOnce::new());
 diff --git a/trainworld/sim/src/track/save.rs b/trainworld/sim/src/track/save.rs
-index 1ba2fe5..80b7010 100644
+index 1ba2fe5..61c2ca8 100644
 --- a/trainworld/sim/src/track/save.rs
 +++ b/trainworld/sim/src/track/save.rs
 @@ -121,7 +121,8 @@ use decode::decode_read_at;
@@ -7948,11 +8471,11 @@ index 1ba2fe5..80b7010 100644
  /// T-1826: the trailing blocks this build reads, in the order they are written. A block it does not
  /// know stops the decoder, which then reports the bytes left over (`decode_read`).
 -pub const BLOCKS: [Block; 73] = [
-+pub const BLOCKS: [Block; 79] = [
++pub const BLOCKS: [Block; 80] = [
      rw(b"LUI1", blocks::early::write_lui1, blocks::early::read_lui1),
      rw(b"LNK1", blocks::early::write_lnk1, blocks::early::read_lnk1),
      rw(b"LAU1", blocks::early::write_lau1, blocks::early::read_lau1),
-@@ -412,6 +413,13 @@ pub const BLOCKS: [Block; 73] = [
+@@ -412,6 +413,14 @@ pub const BLOCKS: [Block; 73] = [
      rw(b"LLG1", blocks::late::write_llg1, blocks::late::read_llg1),
      rw(b"LPN1", blocks::late::write_lpn1, blocks::late::read_lpn1),
      rw(b"LEK1", blocks::late::write_lek1, blocks::late::read_lek1),
@@ -7963,6 +8486,7 @@ index 1ba2fe5..80b7010 100644
 +    rw(b"LTR1", blocks::pachimon::write_ltr1, blocks::pachimon::read_ltr1),
 +    rw(b"LSO1", blocks::pachimon::write_lso1, blocks::pachimon::read_lso1),
 +    rw(b"LBS1", blocks::pachimon::write_lbs1, blocks::pachimon::read_lbs1),
++    rw(b"LOD1", blocks::pachimon::write_lod1, blocks::pachimon::read_lod1),
  ];
  /// T-1826: the save level this build writes into the game header (`level`) and reads up to. Raised
  /// with every new block, every new field inside a header field (a new top-level header field is seen
@@ -8007,10 +8531,10 @@ index 2edd53d..34059e8 100644
          // outside the world (a frame conversion can do it): skipped, as other blocks skip a bad entry
 diff --git a/trainworld/sim/src/track/save/blocks/pachimon.rs b/trainworld/sim/src/track/save/blocks/pachimon.rs
 new file mode 100644
-index 0000000..71ec62c
+index 0000000..8c5479e
 --- /dev/null
 +++ b/trainworld/sim/src/track/save/blocks/pachimon.rs
-@@ -0,0 +1,192 @@
+@@ -0,0 +1,211 @@
 +//! MOD (Pachimon): the mod's trailing blocks, after upstream's own. Saves from the Pachimon builds on v0.4.7.2
 +//! (TWT6, levels 42 to 46) hold them right after `LAP1`; upstream's later blocks are absent there, so the reader
 +//! reaches these at the end all the same.
@@ -8025,6 +8549,7 @@ index 0000000..71ec62c
 +//! - `LTR1` (Pachimon level 46): the tourist lines (`LineData::tourist`): count, then line indexes.
 +//! - `LSO1` (Pachimon): the seats-only lines (`LineData::seats_only`): count, then line indexes.
 +//! - `LBS1` (Pachimon): the seated bus lines (`LineData::bus_seats`): count, then per line its index and its seats.
++//! - `LOD1` (Pachimon): the one-direction lines (`LineData::one_dir`): count, then line indexes.
 +
 +use super::super::super::net::{Timetable, TtPattern, TT_HOLIDAY, TT_MAX_DEPS, TT_MAX_PATTERNS, TT_WEEK};
 +use super::super::{R, W};
@@ -8173,6 +8698,24 @@ index 0000000..71ec62c
 +    })
 +}
 +
++// --- LOD1 (Pachimon): the one-direction lines (`LineData::one_dir`): count, then line indexes ---
++
++pub(crate) fn write_lod1(w: &mut W, c: &EncodeCtx, tag: &[u8; 4]) {
++    let on: Vec<usize> = c.lines.iter().enumerate().filter(|(_, &l)| c.net.line_one_dir[l as usize]).map(|(i, _)| i).collect();
++    w.indices(tag, &on);
++}
++
++pub(crate) fn read_lod1(r: &mut R, c: &mut DecodeCtx, tag: &[u8; 4]) -> Result<(), String> {
++    if !r.take_tag(tag) {
++        return Ok(());
++    }
++    r.each_index(|i| {
++        if i < c.n_lines {
++            c.net.line_one_dir[i] = true;
++        }
++    })
++}
++
 +// --- LBS1 (Pachimon): the seated bus lines (`LineData::bus_seats`): count, then per line its index and its seats ---
 +
 +pub(crate) fn write_lbs1(w: &mut W, c: &EncodeCtx, tag: &[u8; 4]) {
@@ -8204,7 +8747,7 @@ index 0000000..71ec62c
 +    Ok(())
 +}
 diff --git a/trainworld/sim/src/track/save/decode.rs b/trainworld/sim/src/track/save/decode.rs
-index c007574..f17130f 100644
+index c007574..b5553ca 100644
 --- a/trainworld/sim/src/track/save/decode.rs
 +++ b/trainworld/sim/src/track/save/decode.rs
 @@ -2,7 +2,7 @@
@@ -8221,7 +8764,7 @@ index c007574..f17130f 100644
          net.set_line(
              id,
 -            Some(LineData {
-+            Some(LineData { tt: None, tourist: false, seats_only: false, bus_seats: 0,
++            Some(LineData { tt: None, tourist: false, seats_only: false, bus_seats: 0, one_dir: false,
                  rows: 0,
                  x: Default::default(),
                  symbol: String::new(),
@@ -8263,7 +8806,7 @@ index c007574..f17130f 100644
          if crossover {
              net.loaded_crossovers.push(id);
 diff --git a/trainworld/sim/src/track/save/tests.rs b/trainworld/sim/src/track/save/tests.rs
-index d9cdc71..8d83aa0 100644
+index d9cdc71..6d6132f 100644
 --- a/trainworld/sim/src/track/save/tests.rs
 +++ b/trainworld/sim/src/track/save/tests.rs
 @@ -44,7 +44,7 @@ fn sample() -> Vec<u8> {
@@ -8271,7 +8814,7 @@ index d9cdc71..8d83aa0 100644
      let l = net.alloc_line();
      let path = vec![net.entry_for(e, 0)];
 -    net.set_line(l, Some(LineData { rows: 0, x: Default::default(), symbol: String::new(), trains: Some([2, 2, 1]), auto: None, name: "A".into(), colour: 0xff0000, stops: vec![0, 1], path, tph: [0.0; 3], dwell_s: 30.0, turnaround_s: 120.0, cars: 4, fast: false, bus: None, ferry: None, group: 0, group_name: String::new(), group_look: Default::default(), outer: vec![], day: 0, one_way: false, loop_kind: crate::track::net::LoopKind::None, limit: 0, weekend: Default::default(), only: vec![], fare_dist: false, exact: false, runs: [vec![], vec![]], vias: vec![], xo_drops: vec![], back: None })).unwrap();
-+    net.set_line(l, Some(LineData { tt: None, tourist: false, seats_only: false, bus_seats: 0, rows: 0, x: Default::default(), symbol: String::new(), trains: Some([2, 2, 1]), auto: None, name: "A".into(), colour: 0xff0000, stops: vec![0, 1], path, tph: [0.0; 3], dwell_s: 30.0, turnaround_s: 120.0, cars: 4, fast: false, bus: None, ferry: None, group: 0, group_name: String::new(), group_look: Default::default(), outer: vec![], day: 0, one_way: false, loop_kind: crate::track::net::LoopKind::None, limit: 0, weekend: Default::default(), only: vec![], fare_dist: false, exact: false, runs: [vec![], vec![]], vias: vec![], xo_drops: vec![], back: None })).unwrap();
++    net.set_line(l, Some(LineData { tt: None, tourist: false, seats_only: false, bus_seats: 0, one_dir: false, rows: 0, x: Default::default(), symbol: String::new(), trains: Some([2, 2, 1]), auto: None, name: "A".into(), colour: 0xff0000, stops: vec![0, 1], path, tph: [0.0; 3], dwell_s: 30.0, turnaround_s: 120.0, cars: 4, fast: false, bus: None, ferry: None, group: 0, group_name: String::new(), group_look: Default::default(), outer: vec![], day: 0, one_way: false, loop_kind: crate::track::net::LoopKind::None, limit: 0, weekend: Default::default(), only: vec![], fare_dist: false, exact: false, runs: [vec![], vec![]], vias: vec![], xo_drops: vec![], back: None })).unwrap();
      encode(&net)
  }
  
@@ -8362,7 +8905,7 @@ index 56219db..49a96f2 100644
      /// The station node of stop `k` of run `run`, where its riders wait: a rail line's or a ferry line's
      /// (a port); None for a bus line, whose stops have no platform.
 diff --git a/trainworld/sim/src/track/service/build.rs b/trainworld/sim/src/track/service/build.rs
-index 0614878..00a92ba 100644
+index 0614878..295ba27 100644
 --- a/trainworld/sim/src/track/service/build.rs
 +++ b/trainworld/sim/src/track/service/build.rs
 @@ -123,6 +123,9 @@ fn build_run(net: &Network, l: u32, on: &Served, back: Option<&(Vec<u32>, Vec<Pa
@@ -8497,7 +9040,18 @@ index 0614878..00a92ba 100644
                              if r == 0 { p & 3 } else { (p >> 2) & 3 }
                          })
                      } else {
-@@ -607,19 +651,33 @@ fn build_bus(net: &Network, l: u32, r: &crate::track::bus::BusRoute) -> LineSvc
+@@ -547,6 +591,10 @@ fn rail_line(net: &Network, l: u32, detail: RailDetail) -> LineSvc {
+                     }
+                 }
+             }
++            // MOD (one-direction line): its trains go back empty: nobody boards or gets off on run 1, at its ends either
++            if net.line_one_dir[l as usize] && ls.kind == LoopKind::None && !ls.one_way && ls.live_runs() == 2 {
++                ls.only[1] = vec![crate::track::net::NO_RIDERS; ls.run_stop_count(1)];
++            }
+             // After the swap, lent is in return-run order. A departure can use its
+             // turnaround beyond the platform even when the train runs forward there.
+             ls.carries_on = match ls.kind {
+@@ -607,19 +655,33 @@ fn build_bus(net: &Network, l: u32, r: &crate::track::bus::BusRoute) -> LineSvc
      // T-4380: a by-hand line whose start is no stop still runs from it: the trip is worked out from the route's end (a point
      // that is no stop, `lead`), and the stops' own times are kept
      let lead = plan.first_off && plan.stops[0].s > 0.0;
@@ -8534,7 +9088,7 @@ index 0614878..00a92ba 100644
          if pre {
              p.arr.remove(0);
              p.dep.remove(0);
-@@ -628,6 +686,7 @@ fn build_bus(net: &Network, l: u32, r: &crate::track::bus::BusRoute) -> LineSvc
+@@ -628,6 +690,7 @@ fn build_bus(net: &Network, l: u32, r: &crate::track::bus::BusRoute) -> LineSvc
              p.arr.pop();
              p.dep.pop();
          }
@@ -8542,7 +9096,7 @@ index 0614878..00a92ba 100644
          let top = p.phases.iter().map(|x| x.v).fold(0.0, f64::max);
          Run {
              len,
-@@ -662,13 +721,15 @@ fn build_bus(net: &Network, l: u32, r: &crate::track::bus::BusRoute) -> LineSvc
+@@ -662,13 +725,15 @@ fn build_bus(net: &Network, l: u32, r: &crate::track::bus::BusRoute) -> LineSvc
              }
          }
      }
@@ -8559,7 +9113,7 @@ index 0614878..00a92ba 100644
      ls.cars = 1;
      ls.train_len = r.size.len_m();
      ls.bus_size = r.size;
-@@ -698,8 +759,12 @@ fn build_ferry(net: &Network, l: u32, r: &crate::track::ferry::FerryRoute) -> Li
+@@ -698,8 +763,12 @@ fn build_ferry(net: &Network, l: u32, r: &crate::track::ferry::FerryRoute) -> Li
      let dw: Vec<f64> = (0..n).map(|i| if i == 0 || i + 1 == n { 0.0 } else { dwell }).collect();
      let fwd = ferry::limits(r, &plan.cum);
      let rev = ferry::reversed(&fwd, len);
@@ -8574,7 +9128,7 @@ index 0614878..00a92ba 100644
          Run {
              len,
              turn: vec![false; n],
-@@ -714,12 +779,15 @@ fn build_ferry(net: &Network, l: u32, r: &crate::track::ferry::FerryRoute) -> Li
+@@ -714,12 +783,15 @@ fn build_ferry(net: &Network, l: u32, r: &crate::track::ferry::FerryRoute) -> Li
          }
      };
      ls.stops = ports.to_vec();
@@ -8591,7 +9145,7 @@ index 0614878..00a92ba 100644
      ls.cars = 1;
      ls.train_len = r.boat.len_m();
      ls.ok = true;
-@@ -743,12 +811,12 @@ fn same_build(a: &LineSvc, b: &LineSvc) -> bool {
+@@ -743,12 +815,12 @@ fn same_build(a: &LineSvc, b: &LineSvc) -> bool {
      let LineSvc {
          ok: _, running: _, stops: _, kind: _, carries_on: _, ends: _, dwell_stops: _, one_way: _, asymmetric: _, runs: _,
          cars: _, train_len: _, round_trip: _, loop_meet: _, trains: _, delay: _, shift: _, bus: _, ferry: _,
@@ -8606,7 +9160,7 @@ index 0614878..00a92ba 100644
              stop_holds: _, prof: _, vars: _, pattern: _,
          } = x;
          x.segs == y.segs && x.seg_off == y.seg_off && x.shunts == y.shunts && x.nodes == y.nodes && x.node_s == y.node_s && x.len == y.len
-@@ -780,17 +848,27 @@ fn profile_for(net: &Network, l: u32, run: &Run, level: usize) -> Profile {
+@@ -780,17 +852,27 @@ fn profile_for(net: &Network, l: u32, run: &Run, level: usize) -> Profile {
  /// A rail run's profile with these extra dwells per stop and track holds (T-3346 stage 2: a
  /// variant's, or the slot's).
  fn profile_with(net: &Network, l: u32, run: &Run, stop_holds: &[f64], holds: &[Hold]) -> Profile {
@@ -8846,7 +9400,7 @@ index 1603409..d07d3b1 100644
      if let Some(d) = &lat.daily {
          let mut dw = vec![];
 diff --git a/trainworld/sim/src/track/tests.rs b/trainworld/sim/src/track/tests.rs
-index 10fc3a2..1c7d713 100644
+index 10fc3a2..61bce47 100644
 --- a/trainworld/sim/src/track/tests.rs
 +++ b/trainworld/sim/src/track/tests.rs
 @@ -1179,7 +1179,7 @@ pub(super) fn line_data(w: &TrackWorld, stops: &[u32], id: u32, trains: Option<[
@@ -8854,7 +9408,7 @@ index 10fc3a2..1c7d713 100644
      };
      let loop_kind = w.net.lap_kind(stops, &path);
 -    LineData { rows: 0, x: Default::default(), symbol: String::new(), trains, auto: None, name: format!("L{id}"), colour: 0, stops: stops.to_vec(), path, tph: [6.0, 3.0, 1.0], dwell_s: 30.0, turnaround_s: 180.0, cars: 0, fast: false, bus: None, ferry: None, group: 0, group_name: String::new(), group_look: Default::default(), outer: vec![], day: 0, one_way: loop_kind == super::net::LoopKind::Balloon, loop_kind, limit: 0, weekend: Default::default(), only: vec![], fare_dist: false, exact: false, runs: [vec![], vec![]], vias: vec![], xo_drops: vec![], back: None }
-+    LineData { tt: None, tourist: false, seats_only: false, bus_seats: 0, rows: 0, x: Default::default(), symbol: String::new(), trains, auto: None, name: format!("L{id}"), colour: 0, stops: stops.to_vec(), path, tph: [6.0, 3.0, 1.0], dwell_s: 30.0, turnaround_s: 180.0, cars: 0, fast: false, bus: None, ferry: None, group: 0, group_name: String::new(), group_look: Default::default(), outer: vec![], day: 0, one_way: loop_kind == super::net::LoopKind::Balloon, loop_kind, limit: 0, weekend: Default::default(), only: vec![], fare_dist: false, exact: false, runs: [vec![], vec![]], vias: vec![], xo_drops: vec![], back: None }
++    LineData { tt: None, tourist: false, seats_only: false, bus_seats: 0, one_dir: false, rows: 0, x: Default::default(), symbol: String::new(), trains, auto: None, name: format!("L{id}"), colour: 0, stops: stops.to_vec(), path, tph: [6.0, 3.0, 1.0], dwell_s: 30.0, turnaround_s: 180.0, cars: 0, fast: false, bus: None, ferry: None, group: 0, group_name: String::new(), group_look: Default::default(), outer: vec![], day: 0, one_way: loop_kind == super::net::LoopKind::Balloon, loop_kind, limit: 0, weekend: Default::default(), only: vec![], fare_dist: false, exact: false, runs: [vec![], vec![]], vias: vec![], xo_drops: vec![], back: None }
  }
  
  #[test]
@@ -10098,7 +10652,7 @@ index 000910c..fb94d98 100644
  mod stopchip;
  mod platpic;
 diff --git a/trainworld/sim/src/track/wasm/balloon_tests.rs b/trainworld/sim/src/track/wasm/balloon_tests.rs
-index 3dd912e..5ec4918 100644
+index 3dd912e..7464326 100644
 --- a/trainworld/sim/src/track/wasm/balloon_tests.rs
 +++ b/trainworld/sim/src/track/wasm/balloon_tests.rs
 @@ -200,7 +200,7 @@ fn t5695_run_end_turnaround_counted_once() {
@@ -10106,7 +10660,7 @@ index 3dd912e..5ec4918 100644
      let lap = cy.runs[0].clone();
      let runs_data = crate::track::runs::autofill(&a.w.net, &[vec![], vec![]], &stops, true, crate::track::runs::PathHint::Stops(&lap));
 -    let mut d = LineData { rows: 0, x: Default::default(), symbol: String::new(), trains: None, auto: None, name: "B".into(), colour: 0, stops: stops.clone(), path: lap.clone(), tph: [6.0, 3.0, 1.0], dwell_s: 30.0, turnaround_s: 180.0, cars: 0, fast: false, bus: None, ferry: None, group: 0, group_name: String::new(), group_look: Default::default(), outer: vec![], day: 0, one_way: true, loop_kind: LoopKind::Balloon, limit: 0, weekend: Default::default(), only: vec![], fare_dist: false, exact: false, runs: runs_data, vias: vec![], xo_drops: vec![], back: None };
-+    let mut d = LineData { tt: None, tourist: false, seats_only: false, bus_seats: 0, rows: 0, x: Default::default(), symbol: String::new(), trains: None, auto: None, name: "B".into(), colour: 0, stops: stops.clone(), path: lap.clone(), tph: [6.0, 3.0, 1.0], dwell_s: 30.0, turnaround_s: 180.0, cars: 0, fast: false, bus: None, ferry: None, group: 0, group_name: String::new(), group_look: Default::default(), outer: vec![], day: 0, one_way: true, loop_kind: LoopKind::Balloon, limit: 0, weekend: Default::default(), only: vec![], fare_dist: false, exact: false, runs: runs_data, vias: vec![], xo_drops: vec![], back: None };
++    let mut d = LineData { tt: None, tourist: false, seats_only: false, bus_seats: 0, one_dir: false, rows: 0, x: Default::default(), symbol: String::new(), trains: None, auto: None, name: "B".into(), colour: 0, stops: stops.clone(), path: lap.clone(), tph: [6.0, 3.0, 1.0], dwell_s: 30.0, turnaround_s: 180.0, cars: 0, fast: false, bus: None, ferry: None, group: 0, group_name: String::new(), group_look: Default::default(), outer: vec![], day: 0, one_way: true, loop_kind: LoopKind::Balloon, limit: 0, weekend: Default::default(), only: vec![], fare_dist: false, exact: false, runs: runs_data, vias: vec![], xo_drops: vec![], back: None };
      a.w.net.set_line(id, Some(d.clone())).unwrap();
      a.w.reload();
      assert_eq!(a.w.net.end_turns(&stops, &lap, LoopKind::Balloon, lap.last().copied()).len(), 1);
@@ -10115,7 +10669,7 @@ index 3dd912e..5ec4918 100644
      assert!((a.w.net.cycle_cost(&cr_open, &cy.runs).unwrap() - cy.cost_s).abs() < 1e-6, "tail-turn open cycle_cost matches router");
      let runs_data = crate::track::runs::autofill(&a.w.net, &[vec![], vec![]], &[s.first, s.mid], false, crate::track::runs::PathHint::Run0(&cy.runs[0]));
 -    let mut d = LineData {
-+    let mut d = LineData { tt: None, tourist: false, seats_only: false, bus_seats: 0,
++    let mut d = LineData { tt: None, tourist: false, seats_only: false, bus_seats: 0, one_dir: false,
          rows: 0, x: Default::default(), symbol: String::new(), trains: None, auto: None, name: "O".into(), colour: 0,
          stops: vec![s.first, s.mid], path: cy.runs[0].clone(), tph: [6.0, 3.0, 1.0], dwell_s: 30.0, turnaround_s: 180.0,
          cars: 0, fast: false, bus: None, ferry: None, group: 0, group_name: String::new(), group_look: Default::default(),
@@ -10124,7 +10678,7 @@ index 3dd912e..5ec4918 100644
          let mut runs_data = crate::track::runs::autofill(&a.w.net, &[vec![], vec![]], stops, true, crate::track::runs::PathHint::Stops(&lap));
          crate::track::runs::settle_auto(&a.w.net, &mut runs_data, &[lap.clone(), vec![]], true, false, &[]);
 -        let d = LineData {
-+        let d = LineData { tt: None, tourist: false, seats_only: false, bus_seats: 0,
++        let d = LineData { tt: None, tourist: false, seats_only: false, bus_seats: 0, one_dir: false,
              rows: 0, x: Default::default(), symbol: String::new(), trains: None, auto: None, name: name.into(), colour: 0,
              stops: stops.to_vec(), path: lap.clone(), tph: [6.0, 3.0, 1.0], dwell_s: 30.0, turnaround_s: 180.0,
              cars: 0, fast: false, bus: None, ferry: None, group: 0, group_name: String::new(), group_look: Default::default(),
@@ -10157,7 +10711,7 @@ index ff79288..d02fd64 100644
          self.issues.clear();
          self.money_short = None;
 diff --git a/trainworld/sim/src/track/wasm/built_day_tests.rs b/trainworld/sim/src/track/wasm/built_day_tests.rs
-index f8037b0..c77d710 100644
+index f8037b0..cabcdc9 100644
 --- a/trainworld/sim/src/track/wasm/built_day_tests.rs
 +++ b/trainworld/sim/src/track/wasm/built_day_tests.rs
 @@ -3,7 +3,7 @@ use crate::track::bus::{BusRoute, K_CORNER};
@@ -10165,12 +10719,12 @@ index f8037b0..c77d710 100644
  
  fn plain_line(stops: Vec<u32>, path: Vec<crate::track::net::PathEntry>) -> LineData {
 -    LineData { rows: 0, x: Default::default(), name: "L".into(), symbol: String::new(), colour: 0, stops, path, tph: [0.0; 3], trains: Some([0; 3]), auto: None, dwell_s: 30.0, turnaround_s: 120.0, cars: 0, fast: false, bus: None, ferry: None, group: 0, group_name: String::new(), group_look: Default::default(), outer: vec![], day: 0, one_way: false, loop_kind: crate::track::net::LoopKind::None, limit: 0, weekend: Default::default(), only: vec![], fare_dist: false, exact: false, runs: [vec![], vec![]], vias: vec![], xo_drops: vec![], back: None }
-+    LineData { tt: None, tourist: false, seats_only: false, bus_seats: 0, rows: 0, x: Default::default(), name: "L".into(), symbol: String::new(), colour: 0, stops, path, tph: [0.0; 3], trains: Some([0; 3]), auto: None, dwell_s: 30.0, turnaround_s: 120.0, cars: 0, fast: false, bus: None, ferry: None, group: 0, group_name: String::new(), group_look: Default::default(), outer: vec![], day: 0, one_way: false, loop_kind: crate::track::net::LoopKind::None, limit: 0, weekend: Default::default(), only: vec![], fare_dist: false, exact: false, runs: [vec![], vec![]], vias: vec![], xo_drops: vec![], back: None }
++    LineData { tt: None, tourist: false, seats_only: false, bus_seats: 0, one_dir: false, rows: 0, x: Default::default(), name: "L".into(), symbol: String::new(), colour: 0, stops, path, tph: [0.0; 3], trains: Some([0; 3]), auto: None, dwell_s: 30.0, turnaround_s: 120.0, cars: 0, fast: false, bus: None, ferry: None, group: 0, group_name: String::new(), group_look: Default::default(), outer: vec![], day: 0, one_way: false, loop_kind: crate::track::net::LoopKind::None, limit: 0, weekend: Default::default(), only: vec![], fare_dist: false, exact: false, runs: [vec![], vec![]], vias: vec![], xo_drops: vec![], back: None }
  }
  
  #[test]
 diff --git a/trainworld/sim/src/track/wasm/bus.rs b/trainworld/sim/src/track/wasm/bus.rs
-index bf0d952..95900cb 100644
+index bf0d952..cbc3f1c 100644
 --- a/trainworld/sim/src/track/wasm/bus.rs
 +++ b/trainworld/sim/src/track/wasm/bus.rs
 @@ -37,7 +37,7 @@ impl TrackApi {
@@ -10178,7 +10732,7 @@ index bf0d952..95900cb 100644
              return self.refuse(Issue::LinePath { line: id });
          }
 -        let mut data = LineData {
-+        let mut data = LineData { tt: None, tourist: false, seats_only: false, bus_seats: 0,
++        let mut data = LineData { tt: None, tourist: false, seats_only: false, bus_seats: 0, one_dir: false,
              name, symbol: String::new(), colour, stops: vec![], path: vec![], tph: [0.0; 3], trains: Some([0; 3]), auto: Some([high, medium, low]),
              dwell_s, turnaround_s, cars: 1, fast: false, bus: Some(BusRoute::new(pts, kinds, false)), ferry: None, group: 0, group_name: String::new(), group_look: Default::default(), outer: vec![], day: 0, one_way: true, loop_kind: crate::track::net::LoopKind::None, limit: 0, weekend: Default::default(), only: vec![], rows: 0, x: Default::default(), fare_dist: false, exact: false, runs: [vec![], vec![]], vias: vec![], xo_drops: vec![], back: None,
          };
@@ -10207,7 +10761,7 @@ index 04fe20a..10fd714 100644
  fn a_train_line_refuses_a_brt_station_as_a_stop() {
      let mut a = api();
 diff --git a/trainworld/sim/src/track/wasm/ferry.rs b/trainworld/sim/src/track/wasm/ferry.rs
-index ee5c476..92e7a2b 100644
+index ee5c476..6cccdd0 100644
 --- a/trainworld/sim/src/track/wasm/ferry.rs
 +++ b/trainworld/sim/src/track/wasm/ferry.rs
 @@ -58,7 +58,7 @@ impl TrackApi {
@@ -10215,7 +10769,7 @@ index ee5c476..92e7a2b 100644
              return self.refuse(i);
          }
 -        let mut data = LineData {
-+        let mut data = LineData { tt: None, tourist: false, seats_only: false, bus_seats: 0,
++        let mut data = LineData { tt: None, tourist: false, seats_only: false, bus_seats: 0, one_dir: false,
              name, symbol: String::new(), colour, stops: ports.to_vec(), path: vec![], tph: [0.0; 3], trains: Some([0; 3]), auto: Some([high, medium, low]),
              dwell_s, turnaround_s, cars: 1, fast: false, bus: None, ferry: Some(r), group: 0, group_name: String::new(), group_look: Default::default(), outer: vec![], day: 0, one_way: true, loop_kind: crate::track::net::LoopKind::None, limit: 0, weekend: Default::default(), only: vec![], rows: 0, x: Default::default(), fare_dist: false, exact: false, runs: [vec![], vec![]], vias: vec![], xo_drops: vec![], back: None,
          };
@@ -10342,20 +10896,111 @@ index c101b76..8e43d19 100644
      assert_eq!(a.name_keep(u32::MAX, 2600.0, 0.0, "Oak St".into()), 0, "{}", a.issues());
      let k2 = a.last_keep();
      a.w.net.keeps[k2 as usize].as_mut().unwrap().links.push(crate::track::bus::keep::KeepLink::Keep(k1));
+diff --git a/trainworld/sim/src/track/wasm/limits_tests.rs b/trainworld/sim/src/track/wasm/limits_tests.rs
+index 7430e49..9a3d2ac 100644
+--- a/trainworld/sim/src/track/wasm/limits_tests.rs
++++ b/trainworld/sim/src/track/wasm/limits_tests.rs
+@@ -82,13 +82,13 @@ fn a_piece_limit_slows_trains_there_only_is_free_and_clears_exactly() {
+ fn a_piece_limit_is_kept_within_its_kind() {
+     let (mut a, l, e) = two_pieces();
+     assert_eq!(a.set_edges_limit(&[e[0], e[1]], 10), 0);
+-    let mut want_40 = vec![(e[0], 40u32), (e[1], 40)];
++    let mut want_40 = vec![(e[0], 20u32), (e[1], 20)]; // MOD: 20 at least (upstream 40)
+     want_40.sort_by_key(|x| x.0);
+     let want_40: Vec<u32> = want_40.into_iter().flat_map(|(id, v)| [id, v]).collect();
+-    assert_eq!(a.edge_limits(), want_40, "40 at least");
++    assert_eq!(a.edge_limits(), want_40, "20 at least");
+     // T-3525: at or over ordinary track's 160 is no limit
+     assert_eq!(a.set_edges_limit(&[e[0]], 500), 0);
+-    assert_eq!(a.edge_limits(), vec![e[1], 40], "over the top is none");
++    assert_eq!(a.edge_limits(), vec![e[1], 20], "over the top is none");
+     let sp = a.line_stretch_speeds(l);
+     assert_eq!((sp[1].round(), sp[2]), (160.0, 0.0));
+     let all_edges: Vec<u32> = (0..a.w.net.edge_count() as u32).filter(|&id| a.w.net.edge_ok(id) && id != e[1]).collect();
+@@ -98,7 +98,7 @@ fn a_piece_limit_is_kept_within_its_kind() {
+     // a line limit below the piece's wins, and above it the piece's does
+     assert_eq!(a.set_line_limit(l, 80), 0);
+     assert!((top_kmh(&a, l, 1000.0, 38000.0) - 80.0).abs() < 1e-6);
+-    assert!((top_kmh(&a, l, 41000.0, 79000.0) - 40.0).abs() < 1e-6);
++    assert!((top_kmh(&a, l, 41000.0, 79000.0) - 20.0).abs() < 1e-6); // MOD: the piece kept at 20 (upstream 40)
+ }
+ 
+ #[test]
 diff --git a/trainworld/sim/src/track/wasm/lines.rs b/trainworld/sim/src/track/wasm/lines.rs
-index 8ce7426..4699bb9 100644
+index 8ce7426..011c3bd 100644
 --- a/trainworld/sim/src/track/wasm/lines.rs
 +++ b/trainworld/sim/src/track/wasm/lines.rs
+@@ -10,7 +10,7 @@ use super::*;
+ use crate::track::net::{app_entry, Extra};
+ 
+ /// T-2987: the lowest speed limit a rail line can be given, km/h.
+-const LINE_LIMIT_MIN: u32 = 40;
++const LINE_LIMIT_MIN: u32 = 20; // MOD: 20 km/h at the least (upstream 40)
+ 
+ pub(super) const STOP_SPLIT: u32 = u32::MAX;
+ pub(super) const STOP_NOOP: u32 = u32::MAX - 1;
 @@ -98,7 +98,7 @@ impl TrackApi {
          let view = from.see_stops(&self.w.net, &Runs::default(), stops, &[]);
          let order = edited_stops(&self.w.net, stops, None, None, view).unwrap_or_else(|| distinct_stops(stops));
          let runs = crate::track::runs::autofill(&self.w.net, &[vec![], vec![]], &order, false, PathHint::Search(view));
 -        let mut d = LineData { rows: 0, x: Default::default(), symbol: String::new(), trains: Some([high, medium, low]), auto: None, name, colour, tph: if order.len() < 2 { [0.0; 3] } else { [6.0, 3.0, 1.0] }, stops: order, path: vec![], dwell_s, turnaround_s, cars, fast: false, bus: None, ferry: None, group: 0, group_name: String::new(), group_look: Default::default(), outer: vec![], day: 0, one_way: false, loop_kind: LoopKind::None, limit: 0, weekend: Default::default(), only: vec![], fare_dist: false, exact: false, runs, vias: vec![], xo_drops: vec![], back: None };
-+        let mut d = LineData { tt: None, tourist: false, seats_only: false, bus_seats: 0, rows: 0, x: Default::default(), symbol: String::new(), trains: Some([high, medium, low]), auto: None, name, colour, tph: if order.len() < 2 { [0.0; 3] } else { [6.0, 3.0, 1.0] }, stops: order, path: vec![], dwell_s, turnaround_s, cars, fast: false, bus: None, ferry: None, group: 0, group_name: String::new(), group_look: Default::default(), outer: vec![], day: 0, one_way: false, loop_kind: LoopKind::None, limit: 0, weekend: Default::default(), only: vec![], fare_dist: false, exact: false, runs, vias: vec![], xo_drops: vec![], back: None };
++        let mut d = LineData { tt: None, tourist: false, seats_only: false, bus_seats: 0, one_dir: false, rows: 0, x: Default::default(), symbol: String::new(), trains: Some([high, medium, low]), auto: None, name, colour, tph: if order.len() < 2 { [0.0; 3] } else { [6.0, 3.0, 1.0] }, stops: order, path: vec![], dwell_s, turnaround_s, cars, fast: false, bus: None, ferry: None, group: 0, group_name: String::new(), group_look: Default::default(), outer: vec![], day: 0, one_way: false, loop_kind: LoopKind::None, limit: 0, weekend: Default::default(), only: vec![], fare_dist: false, exact: false, runs, vias: vec![], xo_drops: vec![], back: None };
          // T-3542: a line of four or five rows runs its high count at midday and in the afternoon too
          d.x = Extra::of_high(&d);
          if closed(&d.stops) {
-@@ -1292,6 +1292,14 @@ impl TrackApi {
+@@ -848,6 +848,51 @@ impl TrackApi {
+         }
+         self.run(Op::Line { id, data: Some(d) })
+     }
++    /// MOD (one-direction line): whether an open rail line's trains carry riders one way only, first stop to last, and
++    /// go back empty (`LineData::one_dir`).
++    pub fn line_one_dir(&self, line: u32) -> bool {
++        self.w.net.line_ok(line) && self.w.net.line_one_dir.get(line as usize).copied().unwrap_or(false)
++            && self.w.net.line_bus[line as usize].is_none() && self.w.net.line_ferry[line as usize].is_none()
++            && !crate::track::runs::exact_closed(&self.w.net.line_runs(line)[0])
++    }
++    /// MOD (one-direction line): run an open rail line's trains with riders one way only (`on`), their way back empty
++    /// and stopping at the ends alone, or both ways again; `reverse` turns the way it carries riders round (its stops
++    /// taken in the other order). One undoable edit, routed again; 1 when nothing changes. Refused for a bus, a ferry
++    /// or a loop.
++    pub fn set_line_one_dir(&mut self, id: u32, on: bool, reverse: bool) -> u32 {
++        let Some(mut d) = self.w.net.line_data(id) else { return self.refuse(Issue::NoSuchLine { line: id }) };
++        if d.bus.is_some() || d.ferry.is_some() || d.runs[0].len() < 2 || crate::track::runs::exact_closed(&d.runs[0]) {
++            return self.refuse(Issue::LinePath { line: id });
++        }
++        if d.one_dir == on && !reverse {
++            self.money_short = None;
++            self.issues.clear();
++            return 1;
++        }
++        let hint = || PathHint::Search(crate::track::net::View::Planned.into());
++        if reverse {
++            let order: Vec<u32> = d.stops.iter().rev().copied().collect();
++            d.runs = crate::track::runs::autofill(&self.w.net, &d.runs, &order, d.one_way, hint());
++            d.vias.clear();
++        } else if !on && d.exact {
++            // an exact line's way back is its way out the other way round, every stop at its own platform afresh
++            d.runs[1] = d.runs[0].iter().rev().map(|s| RunStop { side: crate::track::runs::EXACT_ONLY, place: None, pin: crate::track::runs::Pin::Auto, one: false, ..*s }).collect();
++        } else if !on {
++            d.runs = crate::track::runs::autofill(&self.w.net, &d.runs, &d.stops, d.one_way, hint());
++        }
++        d.one_dir = on;
++        if on {
++            crate::track::runs::one_dir_runs(&mut d.runs);
++        }
++        d.back = None;
++        if !d.path.is_empty() {
++            if let Ok(code) = self.commit_line(id, d.clone(), vec![], crossovers::EditKind::Priced, true) {
++                return code;
++            }
++            self.clear_crossover_offer();
++        }
++        self.run(Op::Line { id, data: Some(d) })
++    }
+     /// T-2987: a rail line's speed limit, km/h; 0 for none.
+     pub fn line_limit(&self, line: u32) -> u32 {
+         self.w.net.line_limit.get(line as usize).copied().unwrap_or(0) as u32
+@@ -1292,6 +1337,14 @@ impl TrackApi {
          if let Some(node) = self.no_track_stop(&before, &[station]) {
              return self.refuse(Issue::NoTrackStop { line: id, node });
          }
@@ -10370,7 +11015,7 @@ index 8ce7426..4699bb9 100644
          let runs = match self.best_runs(id, &before, station, no_pick, cx) {
              Ok(runs) => runs,
              Err(fallback) => return self.refuse_no_insert(id, &before, station, fallback),
-@@ -1543,7 +1551,10 @@ pub(super) fn edited_stops(net: &Network, stops: &[u32], line: Option<u32>, sett
+@@ -1543,7 +1596,10 @@ pub(super) fn edited_stops(net: &Network, stops: &[u32], line: Option<u32>, sett
  fn edited_stops_in(net: &Network, stops: &[u32], line: Option<u32>, settled: Option<&[Via]>, view: LineView, cx: &ComplexesOnce) -> Option<Vec<u32>> {
      let stops = distinct_stops(stops);
      if !closed(&stops) {
@@ -10930,6 +11575,111 @@ index c35e012..00edf40 100644
  
  /// Which fleet number (`FLEET_ROWS`) a line's vehicles come from.
  pub(super) fn fleet_kind(n: &Network, l: usize) -> usize {
+diff --git a/trainworld/sim/src/track/wasm/one_dir_tests.rs b/trainworld/sim/src/track/wasm/one_dir_tests.rs
+new file mode 100644
+index 0000000..2bb0994
+--- /dev/null
++++ b/trainworld/sim/src/track/wasm/one_dir_tests.rs
+@@ -0,0 +1,99 @@
++//! MOD (one-direction line): an open rail line whose trains carry riders one way only and go back empty.
++
++use super::*;
++use crate::track::span::SPAN_PASS;
++
++fn api() -> TrackApi {
++    let mut a = TrackApi::new(-73.985, 40.758, true);
++    a.set_cash(1e9);
++    a
++}
++fn free(x: f64, y: f64) -> [f64; 5] {
++    [0.0, 0.0, x, y, 0.0]
++}
++/// A station named `name` added on the track nearest (x, y): its station node.
++fn named_station(a: &mut TrackApi, x: f64, y: f64, name: &str) -> u32 {
++    let n = &a.w.net;
++    let e = (0..n.edge_count() as u32).filter(|&e| n.edge_ok(e)).min_by(|&p, &q| n.project(p, x, y).1.total_cmp(&n.project(q, x, y).1)).unwrap();
++    assert_eq!(a.add_station(2, e, x, y, 200, name.into()), 0, "{}", a.issues());
++    let n = &a.w.net;
++    (0..n.node_count() as u32).find(|&k| n.node_ok(k) && n.platform_len(k) > 0 && n.station_name(k) == name).expect("the station")
++}
++/// A constructed line P - M - N - Q on 9 km of `tracks` track.
++fn rail(tracks: u8) -> (TrackApi, u32, [u32; 4]) {
++    let mut a = api();
++    let route: Vec<f64> = free(0.0, 0.0).iter().chain(free(9000.0, 0.0).iter()).copied().collect();
++    assert_eq!(a.add_route(&route, &[], tracks, false), 0, "{}", a.issues());
++    let (p, q) = (named_station(&mut a, 300.0, 0.0, "P"), named_station(&mut a, 8700.0, 0.0, "Q"));
++    let m = named_station(&mut a, 3000.0, 0.0, "M");
++    let n = named_station(&mut a, 6000.0, 0.0, "N");
++    let l = a.new_line_id();
++    assert_eq!(a.set_line_with_trains(l, &[p, m, n, q], 4, 2, 0, 30.0, 180.0, 0, 0, "L".into()), 0, "{}", a.issues());
++    assert_eq!(a.set_auto_headway(l, 600, 900, 1800), 0, "{}", a.issues());
++    assert_eq!(a.construct_all(), 0, "{}", a.issues());
++    (a, l, [p, m, n, q])
++}
++fn stands(a: &TrackApi, l: u32, r: usize) -> Vec<f64> {
++    let p = &a.w.svc.lines[l as usize].runs[r].prof[0];
++    p.arr.iter().zip(&p.dep).map(|(x, y)| y - x).collect()
++}
++fn served(a: &TrackApi, l: u32, r: usize) -> Vec<u32> {
++    a.w.net.line_runs(l)[r].iter().map(|s| s.serves).collect()
++}
++
++#[test]
++fn a_one_direction_line_goes_back_empty_without_stopping() {
++    for tracks in [2, 1] {
++        let (mut a, l, [p, m, n, q]) = rail(tracks);
++        let both = a.w.svc.lines[l as usize].round_trip[0];
++        assert!(!a.line_one_dir(l));
++        assert_eq!(a.set_line_one_dir(l, true, false), 0, "{}", a.issues());
++        assert!(a.line_one_dir(l));
++        assert_eq!(a.line_stops(l), vec![p, m, n, q], "the stops are as they were");
++        assert_eq!(served(&a, l, 0), vec![p, m, n, q]);
++        assert_eq!(served(&a, l, 1), vec![q, p], "back from the last stop to the first, stopping nowhere between");
++        assert!(stands(&a, l, 0)[1..3].iter().all(|&s| s > 29.0), "the way out stops: {:?}", stands(&a, l, 0));
++        assert!(stands(&a, l, 1).iter().all(|&s| s == 0.0), "the way back stands nowhere between: {:?}", stands(&a, l, 1));
++        assert!(a.w.svc.lines[l as usize].round_trip[0] < both - 50.0, "two stops fewer a round trip ({tracks} tracks)");
++        // demand: nobody on or off the way back, the way out as before
++        let span = a.line_span(l);
++        let ls = &a.w.svc.lines[l as usize];
++        for q in 0..5 {
++            for k in 0..ls.run_stop_count(1) {
++                assert_eq!(span[ls.span_slot(q, 1, k)], SPAN_PASS, "{span:?}");
++            }
++            for k in 0..ls.run_stop_count(0) {
++                assert_ne!(span[ls.span_slot(q, 0, k)], SPAN_PASS, "{span:?}");
++            }
++        }
++        // a stop added later is served the way out alone
++        assert_eq!(a.toggle_stop(l, n), 0, "{}", a.issues());
++        assert_eq!(a.toggle_stop(l, n), 0, "{}", a.issues());
++        assert_eq!(served(&a, l, 0), vec![p, m, n, q]);
++        assert_eq!(served(&a, l, 1), vec![q, p]);
++        // saved and loaded
++        let saved = a.save();
++        let mut b = api();
++        assert!(b.load(&saved));
++        assert!(b.line_one_dir(l));
++        assert_eq!(served(&b, l, 1), vec![q, p]);
++        // turned round: Q to P
++        assert_eq!(a.set_line_one_dir(l, true, true), 0, "{}", a.issues());
++        assert_eq!(served(&a, l, 0), vec![q, n, m, p]);
++        assert_eq!(served(&a, l, 1), vec![p, q]);
++        // both ways again, and undone
++        assert_eq!(a.set_line_one_dir(l, false, false), 0, "{}", a.issues());
++        assert!(!a.line_one_dir(l));
++        assert_eq!(served(&a, l, 1).len(), 4, "the way back stops everywhere again");
++        assert_eq!(a.undo(), 0, "{}", a.issues());
++        assert!(a.line_one_dir(l));
++    }
++}
++
++#[test]
++fn a_loop_or_a_bus_is_never_one_direction() {
++    let (mut a, l, _) = rail(2);
++    let n = a.w.net.line_count() as u32;
++    assert_ne!(a.set_line_one_dir(n + 5, true, false), 0);
++    assert_eq!(a.set_line_one_dir(l, false, false), 1, "already both ways");
++}
 diff --git a/trainworld/sim/src/track/wasm/oneleg_tests.rs b/trainworld/sim/src/track/wasm/oneleg_tests.rs
 index bc269e6..63a20ab 100644
 --- a/trainworld/sim/src/track/wasm/oneleg_tests.rs
@@ -11143,7 +11893,7 @@ index 0000000..d931235
 +    assert!((b.stop_times(l, 0, 0)[1] - t).abs() < 1e-6);
 +}
 diff --git a/trainworld/sim/src/track/wasm/platforms.rs b/trainworld/sim/src/track/wasm/platforms.rs
-index 31a8ea1..53162af 100644
+index 31a8ea1..6d32392 100644
 --- a/trainworld/sim/src/track/wasm/platforms.rs
 +++ b/trainworld/sim/src/track/wasm/platforms.rs
 @@ -743,10 +743,11 @@ fn routing_base<'a>(net: &Network, id: u32, d: &'a LineData, view: LineView) ->
@@ -11160,6 +11910,17 @@ index 31a8ea1..53162af 100644
              ld.back = CycleInput::apply_runs(net, id, &mut ld, cy.runs);
              Ok((ld, SlotPrice {
                  past: cy.past,
+@@ -785,6 +786,10 @@ pub(super) fn settle_edit(net: &Network, id: u32, d: &mut LineData, keep_kind: b
+     if !keep_kind {
+         unset_moved_kind(net, id, d);
+     }
++    // MOD (one-direction line): routed with its empty way back, which stops at the ends alone
++    if d.one_dir && d.bus.is_none() && d.ferry.is_none() {
++        crate::track::runs::one_dir_runs(&mut d.runs);
++    }
+     net.set_via_runs(d)
+ }
+ 
 diff --git a/trainworld/sim/src/track/wasm/runrows.rs b/trainworld/sim/src/track/wasm/runrows.rs
 index 4a32a75..0afb583 100644
 --- a/trainworld/sim/src/track/wasm/runrows.rs
@@ -11219,6 +11980,20 @@ index 40a6546..cb863d9 100644
          let Some(d) = self.w.net.line_data(id) else { return self.refuse(Issue::NoSuchLine { line: id }) };
          let (net, l) = (&self.w.net, id as usize);
          let Some(a) = placed_headways(net.rows(l), net.auto_of(l).unwrap_or([0; 5]), &headways) else {
+diff --git a/trainworld/sim/src/track/wasm/service.rs b/trainworld/sim/src/track/wasm/service.rs
+index 93012e3..25bd83d 100644
+--- a/trainworld/sim/src/track/wasm/service.rs
++++ b/trainworld/sim/src/track/wasm/service.rs
+@@ -1045,7 +1045,8 @@ impl TrackApi {
+                     let run = &ls.runs[r];
+                     let n = run.stop_idx.len();
+                     for k in 0..n.saturating_sub(1) {
+-                        if run.passes(k) || run.away.iter().any(|x| x.0 as usize == k) {
++                        // MOD (one-direction line, signal station): nor where nobody boards or gets off
++                        if run.passes(k) || run.away.iter().any(|x| x.0 as usize == k) || ls.stop_only_at(r, k) == crate::track::net::NO_RIDERS {
+                             continue;
+                         }
+                         let Some(nd) = ls.stop_node(r, k).filter(|nd| nodes.contains(nd)) else { continue };
 diff --git a/trainworld/sim/src/track/wasm/signal_tests.rs b/trainworld/sim/src/track/wasm/signal_tests.rs
 new file mode 100644
 index 0000000..84516b7
@@ -11420,10 +12195,10 @@ index 0000000..84516b7
 +    assert!(a.w.svc.lines[l as usize].ok);
 +}
 diff --git a/trainworld/sim/src/track/wasm/tests.rs b/trainworld/sim/src/track/wasm/tests.rs
-index 4813cda..76bf432 100644
+index 4813cda..e69e85e 100644
 --- a/trainworld/sim/src/track/wasm/tests.rs
 +++ b/trainworld/sim/src/track/wasm/tests.rs
-@@ -79,6 +79,13 @@ mod scope_tests;
+@@ -79,6 +79,15 @@ mod scope_tests;
  mod loop_tests;
  #[path = "ferry_tests.rs"]
  mod ferry_tests;
@@ -11434,6 +12209,8 @@ index 4813cda..76bf432 100644
 +mod plane_tests;
 +#[path = "signal_tests.rs"]
 +mod signal_tests;
++#[path = "one_dir_tests.rs"]
++mod one_dir_tests;
  /// T-656: ground track across water becomes a bridge by itself.
  #[path = "bridge_tests.rs"]
  mod bridge_tests;
@@ -11911,7 +12688,7 @@ index 0000000..28fa14d
 +    assert_eq!(back_net.line_tt(b), a.w.net.line_tt(b));
 +}
 diff --git a/trainworld/sim/src/track/wasm/touched.rs b/trainworld/sim/src/track/wasm/touched.rs
-index f5f3afb..0d04c3a 100644
+index f5f3afb..a1302aa 100644
 --- a/trainworld/sim/src/track/wasm/touched.rs
 +++ b/trainworld/sim/src/track/wasm/touched.rs
 @@ -111,9 +111,9 @@ impl TrackApi {
@@ -11922,7 +12699,7 @@ index f5f3afb..0d04c3a 100644
 +            self.line_end_turns(l), self.line_stop_ways(l), self.line_stop_runs(l), self.line_one_stops(l), self.line_stop_only(l), self.line_timetable(l), self.line_exact(l), self.line_visits(l), self.line_auto(l),
              self.line_fast(l), self.line_tram(l), self.line_loop(l), self.line_one_way(l), self.line_limit(l),
 -            self.line_fare_dist(l), self.line_weekend(l), self.line_tph_rest(l), self.line_shift(l), self.line_period_count(l), self.line_periods_own(l),
-+            self.line_fare_dist(l), self.line_tourist(l), self.line_seats_only(l), self.line_bus_seats(l), self.line_weekend(l), self.line_tph_rest(l), self.line_shift(l), self.line_period_count(l), self.line_periods_own(l),
++            self.line_fare_dist(l), self.line_tourist(l), self.line_seats_only(l), self.line_bus_seats(l), self.line_one_dir(l), self.line_weekend(l), self.line_tph_rest(l), self.line_shift(l), self.line_period_count(l), self.line_periods_own(l),
              self.line_tph_by_period(l), self.line_hours(l), self.line_hours_own(l), self.line_row_headways(l), self.line_rows(l), self.line_row_trains(l),
              self.line_row_weekend(l));
          let rows = self.line_polylines_of(&[l]);
