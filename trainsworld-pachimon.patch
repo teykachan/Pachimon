@@ -1,9 +1,9 @@
 diff --git a/MOD-custom-timetable.md b/MOD-custom-timetable.md
 new file mode 100644
-index 0000000..6bd0067
+index 0000000..ceadd9d
 --- /dev/null
 +++ b/MOD-custom-timetable.md
-@@ -0,0 +1,263 @@
+@@ -0,0 +1,269 @@
 +# Pachimon mod（時刻表カスタマイズ・端末間同期・区間の収支・走行中の列車・飛行機・信号場・観光路線 ほか）
 +
 +路線の停車地を1つ選び、そこを発車する時刻を自由に入力すると、列車（バス・フェリーも）がその時刻ちょうどに発車するようになる mod です。時刻表は曜日・祝日ごとに最大7通り作れます。
@@ -171,6 +171,12 @@ index 0000000..6bd0067
 +  - 地図タイルのキャッシュを最小にします。
 +  - 計算ワーカーが余分に抱えたメモリは、プレイヤーが離れるのを待たずに返します。
 +- **危険（critical）**：ゲームを一時停止して保存し、需要の計算ワーカーをすべて入れ替えます（2つ以上あれば半分に減らす）。表示中の数字はそのままです。
++- **一時停止中にメモリを返す**：プレイヤーが一時停止して 15 秒たっても節約（tight）のままなら、一時停止ごとに 1 回、需要の計算ワーカーを半分に減らしてすべて入れ替えます（`relievePaused`）。
++  - 計算ワーカーは一度確保したメモリを返せないため、止まっていてもメモリは減りません。また、ワーカーはそれぞれ都市のデータを持つので、数を減らすと全体が減ります。入れ替えたワーカーはデータを開き直して計算し直しますが、表示中の数字はそのままで、ゲームは一時停止のままです。
++  - 計算ワーカーが1つで、余分に抱えた分も少ないときは何もしません（返せる分がほとんどないため）。
++  - 危険のときと違って、メモリに余裕が戻れば計算ワーカーはまた増やせます。
++  - 501 日目の東京のセーブ（計算ワーカー2つ）では、見積もりが 2.03 GB から 1.84 GB に下がりました。
++  - 一時停止中でも、地図を動かす（タイルや都市データの読み込み）、路線を編集する（設定の「一時停止中も移動を再計算」がオンのとき）、パネルで経路や流動を見る、といった操作では計算や読み込みが動きます。地図のタイルや描画のメモリは見積もりにほとんど入りません。
 +  - 予測が上限を超えそうなときも、ここに入ります。
 +  - 節約の線より下がると自動で再開します。上の表示の「再開」で自分で再開することもでき、「保存して再読み込み」ならメモリがすべて空きます。
 +  - 遊んでいる最中に計算ワーカーが実際にメモリ不足になったときも、同じように一時停止します。
@@ -697,10 +703,10 @@ index ed77ddc..7fce0d1 100644
    inClickOrder(() => {
 diff --git a/trainworld/app/src/game/memoryGuard.ts b/trainworld/app/src/game/memoryGuard.ts
 new file mode 100644
-index 0000000..47f8371
+index 0000000..16189c5
 --- /dev/null
 +++ b/trainworld/app/src/game/memoryGuard.ts
-@@ -0,0 +1,226 @@
+@@ -0,0 +1,238 @@
 +// MOD (memory guard): keep a game from running the tab out of memory, which the browser answers by killing the tab (iOS
 +// reloads it; game/oomRetry.ts then opens the game again with less). Every second the tab's memory is estimated from
 +// what is measured (each demand worker's and the clock worker's WASM) and, off phones, from the fit Settings' Memory row shows (`liveBytes`), whichever is more; where it is heading, from
@@ -720,7 +726,7 @@ index 0000000..47f8371
 +import { clock } from "./clock";
 +import { lastSaved } from "./money";
 +import { demandStopped, gameLoadSeq, gameReady } from "./loading";
-+import { demandWorkersWasmMB, limitDemandMemory, relieveDemandMemory } from "../workers/demandClient";
++import { demandWorkersWasmMB, limitDemandMemory, relieveDemandMemory, relievePausedDemand } from "../workers/demandClient";
 +import { saveSoon } from "../workers/clockClient";
 +import { liveBytes } from "../workers/liveMemory";
 +import { memBudget, tabLimited } from "../workers/deviceMemory";
@@ -745,6 +751,9 @@ index 0000000..47f8371
 +const REPAUSE_GROWTH = 1.1;
 +/** at most one hard relief (every worker replaced) this often */
 +const RELIEF_GAP_MS = 3 * 60_000;
++/** MOD (paused relief): the player paused this long with memory tight: the demand workers give back what they hold,
++ * once a pause (`relievePausedDemand`) */
++const PAUSE_RELIEF_MS = 15_000;
 +/** after a demand worker ran out of memory, the workers' limits are lifted this long (ms) */
 +const LIMIT_REST_MS = 2 * 60_000;
 +/** at most one save for memory this often (the tab hiding saves whenever) */
@@ -832,6 +841,8 @@ index 0000000..47f8371
 +/** performance.now() of the last demand worker out of memory, loading or playing */
 +let lastFailureSeen = -Infinity;
 +let pausedByGuard = false, pausedAt = 0, lastRelief = -Infinity, lastFailure = 0;
++/** MOD (paused relief): performance.now() since the game stands still (0: running), and whether this pause relieved */
++let stillFrom = 0, stillRelieved = false;
 +
 +function pause(kind: "paused" | "failed", est: number | null) {
 +  const now = performance.now();
@@ -862,6 +873,7 @@ index 0000000..47f8371
 +  if (!play || !clock) return;
 +  // the player ran the game again (or paused it themselves after): the guard's pause is over
 +  if (pausedByGuard && clock.running.peek()) { pausedByGuard = false; if (memoryNote.peek()?.kind !== "tight") memoryNote.value = null; }
++  if (clock.running.peek()) { stillFrom = 0; stillRelieved = false; } else if (!stillFrom) stillFrom = now;
 +  const failed = memoryFailedAt.peek();
 +  if (failed > lastFailure) { lastFailure = failed; return pause("failed", est); }
 +  // critical: there now, or heading past the hard line within seconds
@@ -882,6 +894,12 @@ index 0000000..47f8371
 +      if (!tightClosed && !memoryNote.peek()) memoryNote.value = { kind: "tight", at: now };
 +    }
 +    memoryLevel.value = 1;
++    // MOD (paused relief): the player paused and memory stays tight: nothing a running game needs is lost in giving
++    // back what the demand workers hold (fewer of them, replaced), so it is done once a pause
++    if (!pausedByGuard && stillFrom && !stillRelieved && now - stillFrom >= PAUSE_RELIEF_MS && now - lastRelief >= RELIEF_GAP_MS) {
++      stillRelieved = true;
++      if (relievePausedDemand()) { lastRelief = now; console.info(`memory guard: paused with memory tight, about ${est === null ? "?" : (est / GB).toFixed(2)} GB; the demand workers give back what they hold`); } // i18n-ignore
++    }
 +    // (paused for memory and still tight: the note stays, the game waits)
 +    return;
 +  }
@@ -5379,7 +5397,7 @@ index fb8ba50..fd4787f 100644
    const passages = svc.passages?.length ? { passages: svc.passages.map(([a, b]) => [place.get(a) ?? -1, place.get(b) ?? -1]) } : {};
    // T-4048: the separated pairs alike
 diff --git a/trainworld/app/src/workers/demandClient.ts b/trainworld/app/src/workers/demandClient.ts
-index a3e2b86..81b1208 100644
+index a3e2b86..103ad88 100644
 --- a/trainworld/app/src/workers/demandClient.ts
 +++ b/trainworld/app/src/workers/demandClient.ts
 @@ -66,6 +66,7 @@ import {
@@ -5426,12 +5444,14 @@ index a3e2b86..81b1208 100644
      if (bordersPending.peek()) { this.borderHeld = true; return; }
      this.borderHeld = false;
      // T-6525: settle each station's zone before packing its fare scales into the service
-@@ -764,6 +783,10 @@ export function demandWorkersWasmMB(): { solving: number[]; aux: number } | null
+@@ -764,6 +783,12 @@ export function demandWorkersWasmMB(): { solving: number[]; aux: number } | null
    return { solving: m.filter((x) => !x.aux).map((x) => x.wasm), aux: m.filter((x) => x.aux).reduce((a, x) => a + x.wasm, 0) };
  }
  export const coresEstimate = (n: number): CoresEstimate | null => client?.memCtrl.coresEstimate(n) ?? null;
 +/** MOD (memory guard): give back what the pool can while memory is short (`DemandClientMemory.relieve`) */
 +export const relieveDemandMemory = (hard: boolean) => client?.memCtrl.relieve(hard);
++/** MOD (memory guard): the player paused with memory tight: the demand workers give back what they can (`relievePaused`) */
++export const relievePausedDemand = (): boolean => client?.memCtrl.relievePaused() ?? false;
 +/** MOD (memory guard): how far the demand workers may grow in all, bytes (null: no limit of the page's) */
 +export const limitDemandMemory = (room: number | null) => client?.memCtrl.setHeapLimits(room);
  /** the solving workers running now, null before the pool starts */
@@ -5469,7 +5489,7 @@ index 9832cb5..0d8e0b6 100644
      ...(apart.length ? { apart: apart.map(([a, b]) => [String(a), String(b)] as [string, string]) } : {}),
      ...(alone.length ? { alone } : {}),
 diff --git a/trainworld/app/src/workers/demandClientMemory.ts b/trainworld/app/src/workers/demandClientMemory.ts
-index 84d0ca5..dfc3338 100644
+index 84d0ca5..0dd09b1 100644
 --- a/trainworld/app/src/workers/demandClientMemory.ts
 +++ b/trainworld/app/src/workers/demandClientMemory.ts
 @@ -8,6 +8,9 @@ import { postAttractions } from "./demandAttractions";
@@ -5491,28 +5511,33 @@ index 84d0ca5..dfc3338 100644
      if (!planned && !download && this.h.computeN > 1 && isMemoryFailure(why)) return this.memoryShort(i, why);
      const panicked = [...this.respawn.values()].some((r) => !r.planned && !this.respawnTrusted(r));
      if (!planned && !download && (panicked || this.respawns >= MAX_RESPAWNS)) return this.h.fail(`worker ${i}: ${why}`); // i18n-ignore
-@@ -363,9 +368,9 @@ export class DemandClientMemory {
+@@ -363,17 +368,20 @@ export class DemandClientMemory {
     * the replacements reopen what the workers held and the newest network is solved again; the figures shown stay),
     * which gives back all they held while the replacements start, the moment the save is tried again. Half the
     * solving workers go for the tab's session, as when a worker itself runs out (T-2867). */
 -  restartForSave() {
-+  restartForSave(why = "a save found no memory") { // i18n-ignore
++  restartForSave(why = "a save found no memory", keepCap = false) { // i18n-ignore
      if (this.h.failed || !this.h.workers.length) return;
 -    console.warn("demand: a save found no memory; the workers are replaced"); // i18n-ignore
 +    console.warn(`demand: ${why}; the workers are replaced`); // i18n-ignore
      this.h.asides.endFocus();
      this.h.asides.endAside();
      this.h.queries.endQueries();
-@@ -373,7 +378,7 @@ export class DemandClientMemory {
+     if (this.h.computeN > 1 && !this.respawn.size) {
        const n = Math.floor(this.h.computeN / 2);
-       this.poolN = Math.min(this.poolN, n);
-       rememberPoolCap(n);
+-      this.poolN = Math.min(this.poolN, n);
+-      rememberPoolCap(n);
 -      this.shrink(n, "a save found no memory", new Set(Array.from({ length: n }, (_, j) => j))); // i18n-ignore
++      // (MOD: `keepCap`, the pool may grow back to its size once memory is in hand, `growTo`)
++      if (!keepCap) {
++        this.poolN = Math.min(this.poolN, n);
++        rememberPoolCap(n);
++      }
 +      this.shrink(n, why, new Set(Array.from({ length: n }, (_, j) => j))); // i18n-ignore
      }
      if (this.h.holding) {
        const { room, totalRoom } = this.planRoom(this.h.computeN);
-@@ -391,6 +396,41 @@ export class DemandClientMemory {
+@@ -391,6 +399,55 @@ export class DemandClientMemory {
      if (demandView.peek()?.final) memoryResolve.value = true;
    }
  
@@ -5526,6 +5551,20 @@ index 84d0ca5..dfc3338 100644
 +    this.h.asides.endAside();
 +    if (hard && !this.respawn.size && !gameLoadArmed()) return this.restartForSave("memory is short"); // i18n-ignore
 +    this.memSoon(1000);
++  }
++
++  /** MOD (memory guard, paused): the player paused with memory still tight. A WASM worker never gives memory back, so
++   * the pool does what can bring it down: half the solving workers go (each holds its own copy of the zones it solves)
++   * and every worker is replaced, giving back its allocator's high water; the replacements reopen what the pool holds
++   * and the network is solved again (the figures shown stay). Unlike `restartForSave` the pool may grow back once
++   * memory is in hand (`growTo`). False, doing nothing, where it would give back little (one solving worker near what it
++   * holds) or the pool is busy changing. */
++  relievePaused(): boolean {
++    if (this.h.failed || !this.h.workers.length || this.respawn.size || gameLoadArmed() || this.h.status !== "ready") return false;
++    const slack = this.mem.reduce((a, m) => a + (m?.heap ? Math.max(0, m.wasm - m.heap[1]) : 0), 0);
++    if (this.h.computeN <= 1 && slack < MEM_FREE / 2) return false;
++    this.restartForSave(`the game is paused with memory short (${this.h.computeN} solving workers, ${mb(slack)} MB over what they use)`, true); // i18n-ignore
++    return true;
 +  }
 +
 +  /** MOD (memory guard): the limit last sent to each worker, bytes (0: none) */
@@ -5554,7 +5593,7 @@ index 84d0ca5..dfc3338 100644
    /** T-3757: the page outside the demand workers' WASM where it cannot be measured, which grows with the network: on a
     * 7,000-station save about 5 GB, far over MEM_OTHER, so a pool of more cores ran past the budget */
    private otherGuess(): number {
-@@ -438,7 +478,7 @@ export class DemandClientMemory {
+@@ -438,7 +495,7 @@ export class DemandClientMemory {
     * budget, the line the pool grows to. The share of the solving workers (`SOLVING_SHARE`) is not asked: it sizes the
     * pool by need, which a restart does not change. */
    memShort(): boolean {
@@ -5563,7 +5602,7 @@ index 84d0ca5..dfc3338 100644
    }
    /** what `memShort` counts the page as holding: the rest of the page, and each worker's WASM and JS */
    memHeld(): number {
-@@ -524,7 +564,7 @@ export class DemandClientMemory {
+@@ -524,7 +581,7 @@ export class DemandClientMemory {
      const now = performance.now();
      this.waitSince ??= now;
      const left = this.waitSince + AWAY_MAX_WAIT_MS - now;
@@ -5572,7 +5611,7 @@ index 84d0ca5..dfc3338 100644
      return Math.min(awayIn(), left);
    }
  
-@@ -539,7 +579,7 @@ export class DemandClientMemory {
+@@ -539,7 +596,7 @@ export class DemandClientMemory {
     * of `capPool`'s two limits. Once solved, even a grown pool shrinks only on an out-of-memory failure. */
    private growTo(restarting: Set<number>): number {
      const n0 = this.h.computeN, max = Math.min(this.poolN, poolSize(this.picked));
