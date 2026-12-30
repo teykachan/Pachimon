@@ -1,9 +1,9 @@
 diff --git a/MOD-custom-timetable.md b/MOD-custom-timetable.md
 new file mode 100644
-index 0000000..ec34ae1
+index 0000000..ce43f07
 --- /dev/null
 +++ b/MOD-custom-timetable.md
-@@ -0,0 +1,280 @@
+@@ -0,0 +1,290 @@
 +# Pachimon mod（時刻表カスタマイズ・端末間同期・区間の収支・走行中の列車・飛行機・信号場・観光路線 ほか）
 +
 +路線の停車地を1つ選び、そこを発車する時刻を自由に入力すると、列車（バス・フェリーも）がその時刻ちょうどに発車するようになる mod です。時刻表は曜日・祝日ごとに最大7通り作れます。
@@ -137,6 +137,25 @@ index 0000000..ec34ae1
 +
 +路線の最高速度、線路の区間ごとの制限速度は 20 km/h まで下げられます（本家は 40 km/h）。
 +
++## 表示していない地域は計算しない
++
++メモリに余裕があっても、移動の計算は地図の画面に入っている地域だけで行います。画面外の地域の数字は最後に計算したときのまま残り、その地域を表示したときに計算します。
++
++- **画面外だけの変更は保留**：変更した駅や路線の地域がどれも画面に入っていないときは、計算を始めません。上の「画面外の変更は計算を保留中」がその印です。
++  - 変更した地域のどれかが画面に入るか、画面内の地域に触れる変更をすると、保留分もまとめて反映します。
++  - 路線は、停まる駅のある地域すべてに触れるものとして数えます。路線ごとの運賃は、その路線の変更として扱います。
++  - 全体の運賃と国境の設定は全地域に効くので保留しません（計算するのは、下のとおり画面内だけです）。
++- **画面内に触れる変更**：画面内の地域と、必要なら地域をまたぐ長距離客を計算します。
++  - 画面外の地域は、影響を受けていても前回の結果のまま使い、混雑には数えます。影響を受けた地域は、画面に入ったときに計算します（`solveStale`）。
++  - 駅や停車駅、運賃が変わったときも同じです。前回の結果は、残っている駅と路線に当てはめ直して使います（`cityAt`）。
++  - 画面内にひとつも地域がないつながりでは、長距離客の計算も後回しにします。
++- **仕上げの再計算**：編集の約 2 分後に裏で走る再計算も、画面内の地域と長距離客だけです。
++- 画面内かどうかは、地図の表示範囲に地域の境界が重なるかで見ます（`game/zones.ts` の `shownZones`）。最後に見ていた都市（`activeCity`）は、画面内として扱います。地図を大きく引くと、多くの地域が画面内になります。
++- **全地域を計算する場合**：
++  - セーブの読み込み（計算しないと、画面外の路線の乗客と収入が 0 になるため）。
++  - 計算ワーカーを入れ替えたり増やしたりした後（ワーカーが結果を失うため）。
++- **画面外の収入**：計算を後回しにしている間、画面外の路線の乗客数と収入は変更前の計算をもとにします。
++
 +## メモリ不足のときの自動抑制
 +
 +遊んでいる間、毎秒タブのメモリを見積もり、ブラウザにタブを落とされて再読み込みになる前に手を打ちます。
@@ -170,17 +189,7 @@ index 0000000..ec34ae1
 +  - 見ている都市を詳しく計算し直すのをやめます。
 +  - 地図タイルのキャッシュを最小にします。
 +  - 計算ワーカーが余分に抱えたメモリは、プレイヤーが離れるのを待たずに返します。
-+- **節約中は、表示していない地域を計算しない**（危険のときも同じ）：
-+  - **画面外だけの変更は保留**：変更した駅や路線の地域がどれも地図の画面に入っていないときは、移動の計算を始めません。上の「画面外の変更は計算を保留中」がその印で、数字は変更前のまま残ります。
-+    - 次のどれかで計算します：その地域が画面に入った、画面内の地域に触れる変更をした（保留分もまとめて）、メモリに余裕が戻った。
-+    - 路線は、停まる駅のある地域すべてに触れるものとして数えます。運賃と国境の設定は全地域に効くので保留しません。
-+    - 画面内かどうかは、地図の表示範囲に地域の境界が重なるかで見ます（`game/zones.ts` の `shownZones`）。
-+  - **画面内の変更は、影響を受ける地域だけを計算**：普段は、つながった地域の全部を計算し直します。節約中は、変更で駅や列車の条件が変わった地域と、必要なら地域をまたぐ長距離客だけを計算します。残りの地域は前回の結果のまま使い、混雑には数えます（`demandWorkerPlan.ts` の `Agreed.view`）。
-+    - 画面外の地域は、影響を受けていても、変わったのが時間・本数・両数だけなら後回しにします。数字は変更前のまま残り、その地域が画面に入ったとき（またはメモリに余裕が戻ったとき）に計算します（`solveStale`）。
-+    - 駅や停車駅が変わったときは、画面外でも影響を受ける地域を計算します。古い結果を新しい路線網に当てはめられないためです。
-+    - 運賃を変えたときは、つながった地域の全部を計算します。
-+  - **仕上げの全体計算は後回し**：編集の約 2 分後に裏で走る全体の再計算は、メモリに余裕が戻るまで待ちます。
-+  - セーブの読み込みと、計算ワーカーを入れ替えた後の計算は、全部の地域が対象です（ワーカーが結果を失うため）。
++- **節約中は、画面内も変更の影響を受けた地域だけを計算**（危険のときも同じ）：下の「表示していない地域は計算しない」に加えて、画面に入っていても変更の影響を受けない地域は前回の結果のまま使います。編集の約 2 分後の仕上げの再計算は、メモリに余裕が戻るまで待ちます。
 +- **危険（critical）**：ゲームを一時停止して保存し、需要の計算ワーカーをすべて入れ替えます（2つ以上あれば半分に減らす）。表示中の数字はそのままです。
 +  - 予測が上限を超えそうなときも、ここに入ります。
 +- **一時停止中にメモリを返す**：プレイヤーが一時停止して 15 秒たっても節約（tight）のままなら、一時停止ごとに 1 回、需要の計算ワーカーを半分に減らしてすべて入れ替えます（`relievePaused`）。
@@ -277,7 +286,8 @@ index 0000000..ec34ae1
 +  - `map/basemap.ts`, `ui/SettingsTab.tsx`, `game/ui.ts`, `main.ts`：赤色立体図、タッチ操作
 +  - `ui/ToolNotes.tsx`, `map/lineTool.ts`：「片方向」ボタン
 +  - `sim/src/track/net/cycle.rs`, `wasm/platforms.rs`, `wasm/timetable.rs`, `workers/clockSaveOpen.ts`：終点で折り返す向き
-+  - `game/memoryGuard.ts`（新規）, `workers/memoryPressure.ts`（新規）, `ui/MemoryGuardNote.tsx`（新規）, `workers/demandClientMemory.ts`, `workers/demandAside.ts`, `workers/demandLodState.ts`, `workers/demandClient.ts`, `workers/demandClientSolve.ts`, `workers/demandClientPacks.ts`, `workers/demandClientPublish.ts`, `workers/viewHold.ts`（新規）, `workers/demandProtocol.ts`, `workers/demandWorkerPlan.ts`, `workers/demandWorkerSolve.ts`, `workers/demandWorkerState.ts`, `workers/demandWorkerTools.ts`, `game/zones.ts`, `game/demand.ts`, `map/zoneFocus.ts`, `ui/StatusTag.tsx`, `game/clock.ts`, `map/tileCache.ts`, `map/mapView.ts`, `main.ts`：メモリ不足のときの自動抑制
++  - `game/memoryGuard.ts`（新規）, `workers/memoryPressure.ts`（新規）, `ui/MemoryGuardNote.tsx`（新規）, `workers/demandClientMemory.ts`, `workers/demandAside.ts`, `workers/demandLodState.ts`, `workers/demandClient.ts`, `workers/demandClientSolve.ts`, `workers/demandClientPacks.ts`, `workers/demandClientPublish.ts`, `workers/demandProtocol.ts`, `workers/demandWorkerPlan.ts`, `workers/demandWorkerSolve.ts`, `workers/demandWorkerState.ts`, `workers/demandWorkerTools.ts`, `game/clock.ts`, `map/tileCache.ts`, `map/mapView.ts`, `main.ts`：メモリ不足のときの自動抑制
++  - `workers/viewHold.ts`（新規）, `workers/viewHold.test.ts`（新規）, `workers/demandClient.ts`, `workers/demandClientCores.ts`, `workers/demandClientSolve.ts`, `workers/demandClientPublish.ts`, `workers/demandPack.ts`, `workers/demandProtocol.ts`, `workers/demandWorkerPlan.ts`, `workers/demandWorkerSolve.ts`, `workers/demandWorkerNet.ts`, `workers/demandWorkerQuery.ts`, `workers/demandWorkerState.ts`, `workers/demandWorkerTools.ts`, `game/zones.ts`, `game/demand.ts`, `map/zoneFocus.ts`, `ui/StatusTag.tsx`：表示していない地域は計算しない
 +  - `public/debug-overlay.js`（新規）, `index.html`：`?debug=1`
 +  - `i18n/messages/*.json`, `i18n/messages/ja.json`, `i18n/context.json`, `i18n/sources/ja.json`
 +
@@ -631,14 +641,14 @@ index 8962a35..1d49e85 100644
    setCapped(on: boolean) {
      if (on === this.capped.peek()) return;
 diff --git a/trainworld/app/src/game/demand.ts b/trainworld/app/src/game/demand.ts
-index 39db8a0..e50fdd7 100644
+index 39db8a0..a35e742 100644
 --- a/trainworld/app/src/game/demand.ts
 +++ b/trainworld/app/src/game/demand.ts
 @@ -424,6 +424,8 @@ export const editsSettling = signal(false);
  /** T-3427: a network from the player's edits waits for the game to run before it is solved ("Recalculate
   * trips while paused" off), so the figures shown are from before those edits */
  export const demandHeld = signal(false);
-+/** MOD (view only): the network held (`demandHeld`) waits for the zones it touches to come on screen, or for memory */
++/** MOD (view only): the network held (`demandHeld`) waits for the zones it touches to come on screen */
 +export const demandHeldOffscreen = signal(false);
  /** T-2045: the zones shown from their own solve during a game load (the focus pool), true once it
   * has its last round: settled, which counts as final until the load's whole solve replaces it */
@@ -1458,7 +1468,7 @@ index c87a7db..eb53aff 100644
 +// MOD (?debug=1): the edits and the world, for checks from the console
 +if (typeof location !== "undefined" && new URLSearchParams(location.search).has("debug")) (globalThis as { twWorld?: unknown }).twWorld = { edit, world };
 diff --git a/trainworld/app/src/game/zones.ts b/trainworld/app/src/game/zones.ts
-index 8c7bd37..d27dadb 100644
+index 8c7bd37..367ef3b 100644
 --- a/trainworld/app/src/game/zones.ts
 +++ b/trainworld/app/src/game/zones.ts
 @@ -17,6 +17,10 @@ export const NEARBY = 3;
@@ -1466,14 +1476,14 @@ index 8c7bd37..d27dadb 100644
  export const nearbyZones = signal<CityId[]>([]);
  
 +/** MOD (view only): every zone on screen (by its boundary, or its box until that is in), whatever the layers shown (map/zoneFocus.ts sets it after each
-+ * move); empty before the map has said. While memory is short an edit touching none of them waits (workers/demandClient.ts). */
++ * move); empty before the map has said. An edit touching none of them waits (workers/demandClient.ts). */
 +export const shownZones = signal<ReadonlySet<CityId>>(new Set());
 +
  /** T-871: zones load for viewing (their packs, their exact outlines) only above this zoom, one level
   * out from where their own bubbles show (`OVERVIEW_ZOOM`, map/intercityView.ts); further out the
   * overview's per-zone bubbles need no pack. */
 diff --git a/trainworld/app/src/i18n/context.json b/trainworld/app/src/i18n/context.json
-index 3c1f2e5..f8ca801 100644
+index 3c1f2e5..e282f94 100644
 --- a/trainworld/app/src/i18n/context.json
 +++ b/trainworld/app/src/i18n/context.json
 @@ -2210,6 +2210,8 @@
@@ -1489,8 +1499,8 @@ index 3c1f2e5..f8ca801 100644
    "statusTag.capped": "Last line of the hover on the small tag when the game speed is held down while demand updates. cap: a speed multiple, e.g. 4.",
    "statusTag.heldPaused": "Small tag on the map's top row while the game is paused and the player's edits are waiting to be worked into the trip figures (the setting to recalculate while paused is off).",
    "statusTag.heldPausedTip": "Hover on that tag: names the Settings checkbox \"Recalculate trips while paused\", which is off.",
-+  "statusTag.heldOffscreen": "Small tag on the map's top row while memory is short and the player's edits, all in places not on screen, wait to be worked into the trip figures.",
-+  "statusTag.heldOffscreenTip": "Hover on that tag: why the edits wait, and that they are calculated once the player shows the place or memory is free again.",
++  "statusTag.heldOffscreen": "Small tag on the map's top row while the player's edits, all in places not on screen, wait to be worked into the trip figures.",
++  "statusTag.heldOffscreenTip": "Hover on that tag: the edits are calculated once the player shows the place.",
    "statusTag.demandFailed": "Small tag on the map's top row when the demand figures failed to load.",
    "statusTag.loadingData": "Small tag on the map's top row, beside a thin loading bar, while the game's data loads.",
    "statusTag.loadingDataDots": "Small tag on the map's top row while data for the place in view downloads.",
@@ -1652,7 +1662,7 @@ index 6a0427e..02f15e9 100644
    "moneyTab.trains": "Züge",
    "moneyTab.tramCarTip": "Ein Straßenbahnwagen kostet {price}. Betriebskosten: {rule}. Straßenbahnlinien nutzen nur diese.",
 diff --git a/trainworld/app/src/i18n/messages/en.json b/trainworld/app/src/i18n/messages/en.json
-index 5d7a756..3336301 100644
+index 5d7a756..9e9af85 100644
 --- a/trainworld/app/src/i18n/messages/en.json
 +++ b/trainworld/app/src/i18n/messages/en.json
 @@ -1480,7 +1480,7 @@
@@ -1703,8 +1713,8 @@ index 5d7a756..3336301 100644
    "statusTag.capped": "Time capped at {cap}x while calculating trips",
    "statusTag.heldPaused": "Trips recalculate when you unpause",
    "statusTag.heldPausedTip": "Recalculate trips while paused is off in Settings",
-+  "statusTag.heldOffscreen": "Off-screen changes wait for memory",
-+  "statusTag.heldOffscreenTip": "Memory is short, so changes away from the map's view are worked into the trips once you look at them or memory has room",
++  "statusTag.heldOffscreen": "Off-screen changes not worked out yet",
++  "statusTag.heldOffscreenTip": "Changes away from the map's view are worked into the trips once you look at them",
    "statusTag.demandFailed": "Demand could not load",
    "statusTag.loadingData": "Loading data",
    "statusTag.loadingDataDots": "Loading data…",
@@ -1885,7 +1895,7 @@ index 045d5c2..a2b54b2 100644
    "moneyTab.trains": "Kereta",
    "moneyTab.tramCarTip": "Satu gerbong trem seharga {price}. Biaya operasi {rule}. Lini trem hanya memakai gerbong ini.",
 diff --git a/trainworld/app/src/i18n/messages/ja.json b/trainworld/app/src/i18n/messages/ja.json
-index 5b35149..d392ffa 100644
+index 5b35149..95020dc 100644
 --- a/trainworld/app/src/i18n/messages/ja.json
 +++ b/trainworld/app/src/i18n/messages/ja.json
 @@ -1456,7 +1456,7 @@
@@ -1937,7 +1947,7 @@ index 5b35149..d392ffa 100644
    "statusTag.heldPaused": "一時停止を解除すると移動を再計算します",
    "statusTag.heldPausedTip": "設定の「一時停止中も移動を再計算」がオフです",
 +  "statusTag.heldOffscreen": "画面外の変更は計算を保留中",
-+  "statusTag.heldOffscreenTip": "メモリが不足しているため、地図に表示されていない地域の変更は、その地域を表示するかメモリに余裕ができたときに計算します",
++  "statusTag.heldOffscreenTip": "地図に表示していない地域の変更は、その地域を表示したときに計算します",
    "statusTag.leftMinutes": "残り約{n}分",
    "statusTag.leftUnderMinute": "残り1分未満",
    "statusTag.leftUnknown": "残り時間はまだ不明",
@@ -2175,7 +2185,7 @@ index 4761477..468750d 100644
    "moneyTab.trains": "列車",
    "moneyTab.tramCarTip": "一節路面電車車廂要{price}。運行費用為{rule}。路面電車路線只用這種車廂。",
 diff --git a/trainworld/app/src/i18n/sources/ja.json b/trainworld/app/src/i18n/sources/ja.json
-index 773a770..321a92a 100644
+index 773a770..62e6e25 100644
 --- a/trainworld/app/src/i18n/sources/ja.json
 +++ b/trainworld/app/src/i18n/sources/ja.json
 @@ -1647,6 +1647,10 @@
@@ -2208,8 +2218,8 @@ index 773a770..321a92a 100644
    "statusTag.freedMemory": "Calculating trips again after freeing memory",
    "statusTag.heldPaused": "Trips recalculate when you unpause",
    "statusTag.heldPausedTip": "Recalculate trips while paused is off in Settings",
-+  "statusTag.heldOffscreen": "Off-screen changes wait for memory",
-+  "statusTag.heldOffscreenTip": "Memory is short, so changes away from the map's view are worked into the trips once you look at them or memory has room",
++  "statusTag.heldOffscreen": "Off-screen changes not worked out yet",
++  "statusTag.heldOffscreenTip": "Changes away from the map's view are worked into the trips once you look at them",
    "statusTag.leftMinutes": "About {n} min left",
    "statusTag.leftUnderMinute": "Less than a minute left",
    "statusTag.leftUnknown": "Time left not known yet",
@@ -5532,7 +5542,7 @@ index fb8ba50..fd4787f 100644
    const passages = svc.passages?.length ? { passages: svc.passages.map(([a, b]) => [place.get(a) ?? -1, place.get(b) ?? -1]) } : {};
    // T-4048: the separated pairs alike
 diff --git a/trainworld/app/src/workers/demandClient.ts b/trainworld/app/src/workers/demandClient.ts
-index a3e2b86..3f8bfad 100644
+index a3e2b86..17f1737 100644
 --- a/trainworld/app/src/workers/demandClient.ts
 +++ b/trainworld/app/src/workers/demandClient.ts
 @@ -24,8 +24,8 @@
@@ -5567,7 +5577,7 @@ index a3e2b86..3f8bfad 100644
  } from "../game/loading";
  import { clock } from "../game/clock";
 -import { nearbyZones, zonesLoadForView } from "../game/zones";
-+import { memoryLevel, memoryPaced, memorySlow, memoryTight } from "./memoryPressure";
++import { memoryPaced, memorySlow } from "./memoryPressure";
 +import { editZones } from "./viewHold";
 +import { nearbyZones, shownZones, zoneAt, zonesLoadForView } from "../game/zones";
  import { VIEW_SETTLE_MS } from "./demandLod";
@@ -5577,8 +5587,8 @@ index a3e2b86..3f8bfad 100644
    constructor(_city: string) {
      effect(() => { activeCity.value; this.queries.syncFocus(); });
      effect(() => { activeCity.value; viewedZone.value; zonesLoadForView.value; this.asides.focusSoon(); });
-+    // MOD (view only): zones left as they were while memory was short are solved as they come on screen
-+    effect(() => { activeCity.value; shownZones.value; queueMicrotask(() => this.solver.solveStale()); });
++    // MOD (view only): zones left as they were are solved as they come on screen
++    effect(() => { activeCity.value; shownZones.value; queueMicrotask(() => { this.pub.viewMoved(); this.solver.solveStale(); }); });
      const n = (this.computeN = this.memCtrl.poolN = poolSize(this.memCtrl.picked));
      // the memory floor is recorded by an estimate, which only runs once Settings is open: also when the page goes
      const noteMem = () => { if (this.computeN > 0) this.memCtrl.coresEstimate(this.computeN); };
@@ -5586,7 +5596,7 @@ index a3e2b86..3f8bfad 100644
        r0 ? `round 0 periods in ${r0.join(",") || "none"} of ${c!.got.byRound[0].length}` : "", // i18n-ignore
        who.join(", "),
        this.pausedSnap ? `network held while paused ${s(this.pausedAt)}` : "", // i18n-ignore
-+      this.viewSnap ? `network held off screen, memory short ${s(this.viewAt)}` : "", // i18n-ignore
++      this.viewSnap ? `network held off screen ${s(this.viewAt)}` : "", // i18n-ignore
        `focus ${this.asides.fpool?.alive ? "on" : "off"}`, // i18n-ignore
        this.memCtrl.stuckRestarted ? `restarted when stuck ${s(this.memCtrl.stuckRestarted)} ago` : "", // i18n-ignore
        `shown v${v?.version ?? "-"}${v?.final ? " final" : ""}`, // i18n-ignore
@@ -5651,7 +5661,7 @@ index a3e2b86..3f8bfad 100644
      return true;
    }
  
-+  // --- MOD (view only): edits off screen while memory is short, solved once they are looked at or memory has room ---
++  // --- MOD (view only): edits off screen, solved once they are looked at ---
 +  private viewSnap: NetworkSnapshot | null = null;
 +  private viewAt = 0;
 +  /** the zones the network held touches */
@@ -5664,13 +5674,13 @@ index a3e2b86..3f8bfad 100644
 +    demandHeld.value = !!this.pausedSnap;
 +  }
 +
-+  /** Whether `snap` waits, memory being short and everything it changes since the network last solved in zones off
++  /** Whether `snap` waits, everything it changes since the network last solved in zones off
 +   * screen: the figures shown stay as they were. A later edit on screen takes the ones held with it. Never a game's own
 +   * load, nor a change of everyone's (the fares). */
 +  private viewHolds(snap: NetworkSnapshot, svc: Service, key: string): boolean {
 +    const prev = this.latest(), shown = shownZones.peek();
 +    let touched: Set<CityId> | null = null;
-+    if (memoryTight() && !gameLoadArmed() && !this.failed && key !== this.lastKey && prev && !this.hold && shown.size) {
++    if (!gameLoadArmed() && !this.failed && key !== this.lastKey && prev && !this.hold && shown.size) {
 +      const f = getWorldFrame();
 +      touched = editZones(prev, svc, (s) => zoneAt(...f.toLonLat(s.x, s.y)));
 +    }
@@ -5681,9 +5691,9 @@ index a3e2b86..3f8bfad 100644
 +    demandHeldOffscreen.value = true;
 +    demandHeld.value = true;
 +    this.viewWatch ??= effect(() => {
-+      const level = memoryLevel.value, now = shownZones.value;
++      const now = shownZones.value;
 +      const s = this.viewSnap;
-+      if (!s || (level >= 1 && ![...this.viewTouched].some((id) => now.has(id)))) return;
++      if (!s || ![...this.viewTouched].some((id) => now.has(id))) return;
 +      this.dropViewHold();
 +      // (outside the effect, as `pauseHolds`)
 +      queueMicrotask(() => { if (!gameLoadArmed()) this.submitNetwork(this.lastSnap ?? s); });
@@ -5708,7 +5718,7 @@ index a3e2b86..3f8bfad 100644
  export const coresRunning = (): number | null => client?.running() ?? null;
  /** the solving workers running when memory holds the pool below what Auto or the player's pick asked for, else null */
 diff --git a/trainworld/app/src/workers/demandClientCores.ts b/trainworld/app/src/workers/demandClientCores.ts
-index 9832cb5..da6f88d 100644
+index 9832cb5..2009ac1 100644
 --- a/trainworld/app/src/workers/demandClientCores.ts
 +++ b/trainworld/app/src/workers/demandClientCores.ts
 @@ -186,7 +186,7 @@ export interface CoresEstimate { bytes: number; loadMs: number | null; editMs: n
@@ -5729,17 +5739,19 @@ index 9832cb5..da6f88d 100644
    /** station pairs joined by a passage (T-1281) */
    passages?: [string, string][];
    /** T-4048: station pairs the player separated */
-@@ -302,6 +302,9 @@ export interface Solve {
+@@ -302,6 +302,11 @@ export interface Solve {
    ends?: boolean[];
    endLocal?: boolean;
    localHeld?: boolean[];
-+  /** MOD (view only): the zones keeping figures from before their lines changed (`plan.stale`), and those this solve was
++  /** MOD (view only): `localHeld` on screen (`done.localShown`) */
++  heldShown?: boolean[];
++  /** MOD (view only): the zones keeping figures from before an edit (`plan.stale`), and those this solve was
 +   * sent for, on screen */
 +  stale?: Set<CityId>; forStale?: Set<CityId>;
    /** T-2188: the idle refresh, a whole solve of the network shown: quiet (no status, no clock cap) until an edit
     * waits on it (`shown`); the zones its lead worker solves (`plan.solving`), for the status once shown */
    refresh?: { shown: boolean; solving?: CityId[] };
-@@ -468,7 +471,7 @@ export function serviceFromSnapshot(s: NetworkSnapshot): Service {
+@@ -468,7 +473,7 @@ export function serviceFromSnapshot(s: NetworkSnapshot): Service {
    return {
      fare: s.fare ?? { base: 2, perKm: 0 }, // legacy fixed 6 perceived minutes
      stations,
@@ -5920,7 +5932,7 @@ index 19d9c05..af1c9c0 100644
  
    /** T-377: a zone's market pack, to every solving worker. */
 diff --git a/trainworld/app/src/workers/demandClientPublish.ts b/trainworld/app/src/workers/demandClientPublish.ts
-index 66026dd..8bd0075 100644
+index 66026dd..4e6c9a5 100644
 --- a/trainworld/app/src/workers/demandClientPublish.ts
 +++ b/trainworld/app/src/workers/demandClientPublish.ts
 @@ -1,7 +1,10 @@
@@ -5962,7 +5974,17 @@ index 66026dd..8bd0075 100644
  
    clearRefreshTimer() {
      clearTimeout(this.refreshTimer);
-@@ -459,6 +476,7 @@ export class DemandClientPublish {
+@@ -451,7 +468,8 @@ export class DemandClientPublish {
+    * towards the refresh, a solve leaving no local result anywhere (a whole one, the refresh) clears it */
+   solveDone(s: Solve) {
+     if (s !== this.h.cur) return;
+-    if (!s.localHeld?.slice(0, this.h.computeN).some(Boolean)) this.localEdits = 0;
++    // (MOD, view only: on screen; the rest is refreshed once looked at, `viewMoved`)
++    if (!s.heldShown?.slice(0, this.h.computeN).some(Boolean)) this.localEdits = 0;
+     else {
+       if (s.endLocal || !this.localEdits) this.localEdits++;
+       if (s.local?.length) this.localAt = performance.now();
+@@ -459,6 +477,7 @@ export class DemandClientPublish {
        if (!this.h.cache.cachedLocal && !this.h.waiting) void this.h.cache.writeCache(s);
      }
      this.refreshSoon();
@@ -5970,13 +5992,22 @@ index 66026dd..8bd0075 100644
      // T-3373 B stage 8: record measured per-population costs into the save header, and re-deal between solves if >25% imbalanced
      if (this.h.holding && !s.rough && s.unitMs?.size && !this.h.packs.netOnItsWay() && s.svc === this.h.latest()) {
        for (const [unit, row] of s.unitMs) this.h.holding.noteMeasured(unit, { cost: row });
-@@ -491,12 +509,13 @@ export class DemandClientPublish {
+@@ -490,13 +509,22 @@ export class DemandClientPublish {
+     this.refreshTimer = setTimeout(() => this.refreshNow(), Math.max(0, idleFrom + REFRESH_IDLE_MS - performance.now()));
    }
  
++  /** MOD (view only): other zones are on screen: what they hold from local solves is refreshed as after an edit */
++  viewMoved() {
++    if (!this.h.cur?.localHeld?.slice(0, this.h.computeN).some(Boolean)) return;
++    this.localEdits ||= 1;
++    this.localAt = performance.now();
++    this.refreshSoon();
++  }
++
    /** T-2188: the network shown solved whole again, quietly, while nothing else waits; a game paused with "Recalculate
 -   * trips while paused" off waits for it to run, as an edit does (T-3427) */
-+   * trips while paused" off waits for it to run, as an edit does (T-3427). MOD (view only): not while memory is short, as it
-+   * solves every zone of the clusters edited, on screen or not */
++   * trips while paused" off waits for it to run, as an edit does (T-3427). MOD (view only): only the zones on
++   * screen and the longer trips (`solve.viewOnly`), and not while memory is short */
    private refreshNow() {
      const s = this.h.cur;
      if (!this.localEdits || this.h.failed) return; // (T-4260: a failed pool does not recover, so there is nothing to wait for)
@@ -5987,7 +6018,7 @@ index 66026dd..8bd0075 100644
    }
  
 diff --git a/trainworld/app/src/workers/demandClientSolve.ts b/trainworld/app/src/workers/demandClientSolve.ts
-index 709c285..e938c5a 100644
+index 709c285..8408e31 100644
 --- a/trainworld/app/src/workers/demandClientSolve.ts
 +++ b/trainworld/app/src/workers/demandClientSolve.ts
 @@ -15,7 +15,11 @@ import {
@@ -6020,15 +6051,15 @@ index 709c285..e938c5a 100644
      return svc.lines.some((l) => had.get(l.id) !== l.stops.join(","));
    }
  
-+  /** MOD (view only): zones on screen that kept figures from before their lines changed are solved, the network as it is
-+   * (whole, quietly, once memory has room). Asked as the view moves and as a solve ends. */
++  /** MOD (view only): zones on screen that kept figures from before an edit are solved, the network as it is. Asked as the
++   * view moves and as a solve ends. */
 +  solveStale() {
 +    const s = this.h.cur;
 +    if (!s?.stale) return;
 +    const shown = new Set([activeCity.peek(), ...shownZones.peek()]), seen = [...s.stale].filter((id) => shown.has(id));
 +    // (one just asked for is not asked for again, whatever its solve said)
 +    if (seen.every((id) => s.forStale?.has(id)) || s.published < ROUNDS || s.rough || this.h.waiting || this.h.hold || this.h.failed || gameLoadArmed() || !this.h.memCtrl.allReady() || (!display.peek().recalcWhilePaused && !clock.running.peek())) return;
-+    this.dispatch(s.svc, performance.now(), !memoryTight());
++    this.dispatch(s.svc, performance.now());
 +    if (this.h.cur && this.h.cur !== s) this.h.cur.forStale = new Set(seen);
 +  }
 +
@@ -6040,11 +6071,19 @@ index 709c285..e938c5a 100644
      const focused = barrier && next.length > 0 && this.h.asides.focusSolves(svc, activeCity.peek());
      if (focused) this.h.cur.focused = true;
 -    const msg: ToDemand = { kind: "solve", version, net, ids, rounds: ROUNDS, barrier, ...(barrier ? { later: loadPace().later } : {}), first: activeCity.peek(), ...(next.length ? { next } : {}), ...(focused ? { focused } : {}), ...(noPreview ? { noPreview } : {}), ...(LOCAL_SHARE ? { localShare: LOCAL_SHARE } : {}), ...(refresh ? { refresh } : {}) };
-+    const msg: ToDemand = { kind: "solve", version, net, ids, rounds: ROUNDS, barrier, ...(barrier ? { later: loadPace().later } : {}), first: activeCity.peek(), ...(next.length ? { next } : {}), ...(focused ? { focused } : {}), ...(noPreview ? { noPreview } : {}), ...(LOCAL_SHARE ? { localShare: LOCAL_SHARE } : {}), ...(refresh ? { refresh } : {}), ...(!barrier && !refresh && memoryTight() ? { viewOnly: [...new Set([activeCity.peek(), ...shownZones.peek()])] } : {}) };
++    const msg: ToDemand = { kind: "solve", version, net, ids, rounds: ROUNDS, barrier, ...(barrier ? { later: loadPace().later } : {}), first: activeCity.peek(), ...(next.length ? { next } : {}), ...(focused ? { focused } : {}), ...(noPreview ? { noPreview } : {}), ...(LOCAL_SHARE ? { localShare: LOCAL_SHARE } : {}), ...(refresh ? { refresh } : {}), ...(!barrier ? { viewOnly: [...new Set([activeCity.peek(), ...shownZones.peek()])], ...(refresh || !memoryTight() ? { viewAll: true } : {}) } : {}) };
      if (!barrier && this.snapOn()) msg.snap = this.h.cur.snap = true;
      this.postSolve(msg);
      if (barrier) this.h.pub.askTurn();
-@@ -579,6 +601,7 @@ export class DemandClientSolve {
+@@ -557,6 +579,7 @@ export class DemandClientSolve {
+           }
+         }
+         (s.localHeld ??= [])[i] = !!msg.localHeld;
++        (s.heldShown ??= [])[i] = msg.localShown ?? !!msg.localHeld; // MOD (view only)
+         if (this.doneBy.size >= this.h.computeN) {
+           this.h.pub.solveDone(s);
+           this.h.queries.staleDone();
+@@ -579,6 +602,7 @@ export class DemandClientSolve {
        return;
      }
      if (msg.kind === "plan") {
@@ -6052,7 +6091,7 @@ index 709c285..e938c5a 100644
        if (i === (s.lead ?? 0)) {
          s.solving = new Set(msg.solving.flat());
          if (s.refresh) s.refresh.solving = msg.solving.flat();
-@@ -654,7 +677,7 @@ export class DemandClientSolve {
+@@ -654,7 +678,7 @@ export class DemandClientSolve {
        // (no step follows the last round: the views its steps started from go, the times stay for the log)
        if (round >= ROUNDS && e.steps) e.steps.base = null;
        if (round > 0) e.byRound[round - 1] = [];
@@ -6061,7 +6100,7 @@ index 709c285..e938c5a 100644
        if (round >= ROUNDS) e.at = performance.now();
        this.h.pub.publishCluster(s, res as Result[], msg.cluster, round);
        if (this.h.cache.cacheShown()) this.h.asides.retireFocus(); // (T-2533)
-@@ -679,7 +702,7 @@ export class DemandClientSolve {
+@@ -679,7 +703,7 @@ export class DemandClientSolve {
        // whose one solving worker holds it too, it goes ahead of the next round, not after the final
        if (this.h.auxShared && s.showEstimates && !s.rough && round < ROUNDS) this.h.packs.closeCovered(s);
        // T-327: every worker has the round, so the next may start
@@ -6105,10 +6144,21 @@ index 860ee5d..01c0ddd 100644
      for (const [id, t] of [...this.edited].sort((a, b) => b[1] - a[1])) if (now - t < EDIT_KEEP_MS) add(id);
      return out;
 diff --git a/trainworld/app/src/workers/demandPack.ts b/trainworld/app/src/workers/demandPack.ts
-index e5c2037..b9f3acd 100644
+index e5c2037..70abf4e 100644
 --- a/trainworld/app/src/workers/demandPack.ts
 +++ b/trainworld/app/src/workers/demandPack.ts
-@@ -112,8 +112,10 @@ export function packService(svc: Service): { net: DemandNetwork; layout: Solve["
+@@ -102,7 +102,9 @@ export function packService(svc: Service): { net: DemandNetwork; layout: Solve["
+     times: new Float32Array(TIMES_PER_STOP * nStops),
+     tph: new Float32Array(lines.flatMap((l) => l.tph)),
+     cars: new Float32Array(lines.map((l) => l.cars)),
+-    fare: svc.fare,
++    // (MOD, view only: each line's own fare is in `fareW` and `baseW`, so a line removed with its row leaves every other
++    // zone's fares as they were)
++    fare: { ...svc.fare, lines: undefined } as DemandNetwork["fare"],
+     ...(svc.borders ? { borders: svc.borders } : {}),
+     hopKm: new Float32Array(2 * nStops),
+     span: lines.some((l) => l.span) ? new Float32Array(PERIODS.length * 2 * nStops).fill(1) : new Float32Array(0),
+@@ -112,8 +114,10 @@ export function packService(svc: Service): { net: DemandNetwork; layout: Solve["
      ...(lines.some((l) => l.islands) ? { islands: new Uint32Array(2 * nStops) } : {}),
      // T-2196, T-3888: ferry lines (also passed to `set_stairs`: ferry lines pay no stairs, nor trams at a stop on the street, T-4041)
      ...(lines.some((l) => l.ferry) ? { ferry: Uint8Array.from(lines, (l) => (l.ferry ? 1 : 0)) } : {}),
@@ -6122,7 +6172,7 @@ index e5c2037..b9f3acd 100644
    };
    // T-3348: run 1's stations, only where a line has a platform beside for its way back
 diff --git a/trainworld/app/src/workers/demandProtocol.ts b/trainworld/app/src/workers/demandProtocol.ts
-index b1ab390..7553aa1 100644
+index b1ab390..c577721 100644
 --- a/trainworld/app/src/workers/demandProtocol.ts
 +++ b/trainworld/app/src/workers/demandProtocol.ts
 @@ -115,6 +115,8 @@ export interface DemandNetwork {
@@ -6149,24 +6199,27 @@ index b1ab390..7553aa1 100644
     * the market or a frozen city) whether this is an intercity edit (T-2188) */
 -  edit?: { zones: CityId[]; n: number; kept: number; ok: boolean; ms: number[]; all: number[]; trail: number; window: boolean; intercity?: boolean };
 +  edit?: { zones: CityId[]; n: number; kept: number; ok: boolean; ms: number[]; all: number[]; trail: number; window: boolean; intercity?: boolean;
-+    /** MOD (view only, `solve.viewOnly`): whether fares moved, the periods its untouched cities hold a full trail of, and
-+     * those kept with the market set up too */
-+    view?: { fares: boolean; trail: number; kept: number } };
++    /** MOD (view only, `solve.viewOnly`): its zones solved with the market and how many populations those are, the periods
++     * its other cities hold a full trail of, those kept with the market set up too, and whether its market is a new one */
++    view?: { zones: CityId[]; n: number; trail: number; kept: number; prev: boolean } };
    /** T-1609: its zones opened again at another level, their populations, the periods kept as `edit`'s, whether one is
     * the market, whether the others hold their periods frozen, and the periods those hold a full trail of */
    refine?: { zones: CityId[]; n: number; kept: number; market: boolean; frozen: boolean; trail: number };
-@@ -275,6 +280,10 @@ export type ToDemand =
+@@ -275,6 +280,13 @@ export type ToDemand =
        later?: number;
        /** T-327: start each crowding round only once `go` allows it */
        barrier?: boolean;
-+      /** MOD (view only, while memory is short): an edit solves only the zones it touched and, where it moves the longer
-+       * trips, the market; the other zones of the cluster keep what they last solved (`Agreed.view`). The zones on
-+       * screen: one off it whose lines only changed their times or trains keeps its figures too (`plan.stale`) */
++      /** MOD (view only): the zones on screen. An edit solves the zones it touched there and, where it moves the longer
++       * trips of a cluster on screen, the market; the others keep what they last solved (`Agreed.view`), one the edit
++       * touched too (`plan.stale`) */
 +      viewOnly?: CityId[];
++      /** MOD (view only): every zone on screen of a cluster solved, touched or not (the refresh, and an edit while memory
++       * has room) */
++      viewAll?: boolean;
        /** T-409: the market's zones as one, so its clusters merge through it */
        oneMarket?: boolean;
        /** T-124: a cluster solved solves every period, none kept */
-@@ -348,6 +357,8 @@ export type ToDemand =
+@@ -348,6 +360,8 @@ export type ToDemand =
    /** T-1174, dev server only (`twDemand.client.debugPanic`): make this worker's WASM panic, `now`
     * or in the running solve's next step */
    | { kind: "debugPanic"; when: "now" | "solve" | "stall"; oom?: boolean }
@@ -6175,113 +6228,166 @@ index b1ab390..7553aa1 100644
    /** T-4696, T-3160: the world's attractions as typed columns (`init`'s `attractionsFollow`) */
    | { kind: "attractions"; rows: AttractionPoints }
    /** T-1205: the pool has shrunk: this worker's periods from now on (`init`'s `periods`, `groups`) */
-@@ -589,6 +600,9 @@ export type FromDemand =
+@@ -589,6 +603,9 @@ export type FromDemand =
    | { kind: "plan"; version: number; solving: CityId[][]; kept: CityId[]; ahead?: CityId[];
        /** T-1733: how many clusters this worker solves locally first, after an edit */
        local?: number;
-+      /** MOD (view only): zones this worker holds that keep figures from before a change of their lines, being off screen
++      /** MOD (view only): zones this worker holds that keep figures from before an edit that touched them, being off screen
 +       * when it was solved: solved once they are looked at (`DemandClientSolve.solveStale`) */
 +      stale?: CityId[];
        /** T-2188: none of those opens a market window (T-1735: a city edit), so its local result may be final */
        final?: boolean }
    /** `clusters` (T-326): how many kept their result, and how many were solved; `periods` (T-124):
-diff --git a/trainworld/app/src/workers/demandView.ts b/trainworld/app/src/workers/demandView.ts
-index a0f3b80..a58ccdb 100644
---- a/trainworld/app/src/workers/demandView.ts
-+++ b/trainworld/app/src/workers/demandView.ts
-@@ -36,6 +36,23 @@ function canonical(a: Uint32Array): Uint32Array {
- export function sameView(x: PopView, y: PopView): boolean {
-   return viewDiff(x, y) === null;
- }
-+/** MOD (view only): the inputs that move no route node, stop or walk: what a line runs like */
-+const RUNS_LIKE = new Set(["times", "tph", "cars", "span", "gaps", "ups"]);
-+/** MOD (view only): whether two views have the same stations, lines and stops, so a state solved on one reads through the
-+ * other's route nodes, though the trains of its lines run otherwise */
-+export function sameStops(x: PopView, y: PopView): boolean {
-+  const a = x.net as unknown as Record<string, unknown>, b = y.net as unknown as Record<string, unknown>;
-+  const same = (p: ArrayLike<number>, q: ArrayLike<number>) => { if (p.length !== q.length) return false; for (let i = 0; i < p.length; i++) if (p[i] !== q[i]) return false; return true; };
-+  if (!same(x.pads, y.pads)) return false;
-+  for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
-+    let u = a[k], v = b[k];
-+    if (RUNS_LIKE.has(k)) continue;
-+    if (k === "complex" && u instanceof Uint32Array && v instanceof Uint32Array) [u, v] = [canonical(u), canonical(v)];
-+    if (ArrayBuffer.isView(u) && ArrayBuffer.isView(v)) { if (!same(u as unknown as ArrayLike<number>, v as unknown as ArrayLike<number>)) return false; }
-+    else if (JSON.stringify(u) !== JSON.stringify(v)) return false;
+@@ -637,9 +654,10 @@ export type FromDemand =
+       gapLeft: [number, number];
+       viewGapLeft: [number, number];
+     }
+-  /** `localHeld` (T-2188): a cluster here holds a period from a local solve no whole solve has replaced since;
++  /** `localShown` (MOD, view only): as `localHeld`, of a zone on screen or the market of its cluster, for the refresh.
++   * `localHeld` (T-2188): a cluster here holds a period from a local solve no whole solve has replaced since;
+    * `unitMs` (T-3373 B stage 8): measured pass ms per period for each unit this worker solved (-1 for periods not solved or not timed here) */
+-  | { kind: "done"; version: number; memBytes: number; heap?: Heap; clusters?: [number, number]; periods?: [number, number]; local?: CityId[]; localHeld?: boolean; unitMs?: Record<string, number[]> }
++  | { kind: "done"; version: number; memBytes: number; heap?: Heap; clusters?: [number, number]; periods?: [number, number]; local?: CityId[]; localHeld?: boolean; localShown?: boolean; unitMs?: Record<string, number[]> }
+   /** T-4220 (`solve.snap`): what this worker holds of the figures on screen, before the whole solve sets any of it up */
+   | { kind: "shown"; version: number; snap: Snapshot }
+   /** T-4220 stage 3: a side job's plan (`aside`) */
+diff --git a/trainworld/app/src/workers/demandWorkerNet.ts b/trainworld/app/src/workers/demandWorkerNet.ts
+index 188a8ea..88520ef 100644
+--- a/trainworld/app/src/workers/demandWorkerNet.ts
++++ b/trainworld/app/src/workers/demandWorkerNet.ts
+@@ -4,7 +4,7 @@ import { IntercityApi } from "../wasm/demand/sim";
+ import { PERIODS, TIMES_PER_STOP } from "../game/periods";
+ import type { DemandNetwork } from "./demandProtocol";
+ import { VIEW_TOLERANCE } from "./demandView";
+-import { capRatio, cityOn, heldOn, marketFare, marketNet, marketOn, marketSt, sharedMkt, sharedTrail, shownIntact, state, trail, windowShown, type FareOf, type NetIds, type PartSum, type Population } from "./demandWorkerState";
++import { capRatio, cityAt, cityOn, heldOn, marketFare, marketLeft, marketNet, marketOn, marketSt, sharedMkt, sharedTrail, shownIntact, state, trail, windowShown, type FareOf, type NetIds, type PartSum, type Population } from "./demandWorkerState";
+ 
+ /** T-1862: the settle moves lines no edit touched by float noise (0.12 s and 0.08% seen, T-1850);
+  * one train on a line of under 500 an hour is past 0.2%. Span is compared exactly */
+@@ -200,12 +200,24 @@ export function remapKept(next: NetIds | null) {
+   const prev = lastNet;
+   lastNet = next;
+   netBefore = prev;
+-  if (!prev || !next) { marketOn.clear(); marketSt.clear(); sharedMkt.clear(); sharedTrail.clear(); capRatio.clear(); marketNet.clear(); return; }
++  if (!prev || !next) { marketOn.clear(); marketSt.clear(); sharedMkt.clear(); sharedTrail.clear(); capRatio.clear(); marketNet.clear(); cityAt.clear(); return; }
+   const same = prev.lines.join("\n") === next.lines.join("\n") && prev.stations.join("\n") === next.stations.join("\n")
+     && prev.lineN.length === next.lineN.length && prev.lineN.every((v, k) => v === next.lineN[k]) && prev.stops.length === next.stops.length && prev.stops.every((v, k) => v === next.stops[k]);
+   if (same) return;
+   const map = nodeMap(prev, next), N0 = map.length, N1 = 2 * next.stops.length;
+   for (const [p, g] of marketOn) marketOn.set(p, g.map((v) => (v === NONE || map[v] < 0 ? NONE : map[v])));
++  // MOD (view only): a city's maps too (its commutes and everyday layer share them)
++  const stNow = new Map(next.stations.map((id, k) => [id, k])), S1 = next.stations.length;
++  const carried = new Map<Uint32Array, { nodeGlobal: Uint32Array; stLocal: Int32Array }>();
++  for (const [p, at] of cityAt) {
++    let to = carried.get(at.nodeGlobal);
++    if (!to) {
++      const stLocal = new Int32Array(S1).fill(-1);
++      at.stLocal.forEach((l, k) => { if (l < 0) return; const s = stNow.get(prev.stations[k]); if (s !== undefined) stLocal[s] = l; });
++      carried.set(at.nodeGlobal, (to = { nodeGlobal: at.nodeGlobal.map((v) => (v === NONE || map[v] < 0 ? NONE : map[v])), stLocal }));
++    }
++    cityAt.set(p, to);
 +  }
-+  return true;
-+}
- export function viewDiff(x: PopView, y: PopView): string | null {
-   if (x === y) return null;
-   if (x.pads.length !== y.pads.length || x.pads.some((v, k) => v !== y.pads[k])) return "pads";
+   const move = (t: PartSum): PartSum => {
+     const out = t instanceof Float64Array ? new Float64Array(3 * N1) : new Float32Array(3 * N1);
+     for (let k = 0; k < N0; k++) { const m = map[k]; if (m >= 0) for (let b = 0; b < 3; b++) out[b * N1 + m] = t[b * N0 + k]; }
+@@ -224,6 +236,8 @@ export function remapKept(next: NetIds | null) {
+ /** T-1733: a population set on a network again no longer holds what it solved */
+ export function disturbed(p: Population) {
+   cityOn.delete(p);
++  cityAt.delete(p);
++  marketLeft.delete(p);
+   heldOn.delete(p);
+   trail.delete(p);
+   marketNet.delete(p);
 diff --git a/trainworld/app/src/workers/demandWorkerPlan.ts b/trainworld/app/src/workers/demandWorkerPlan.ts
-index f4b75c8..3ff74ca 100644
+index f4b75c8..38ac405 100644
 --- a/trainworld/app/src/workers/demandWorkerPlan.ts
 +++ b/trainworld/app/src/workers/demandWorkerPlan.ts
-@@ -4,7 +4,7 @@ import { IntercityApi } from "../wasm/demand/sim";
- import type { CityId } from "../game/cities";
- import { PERIODS } from "../game/periods";
- import { EARLY_ROUND, type ClusterFacts, type DemandNetwork, type SplitPlan } from "./demandProtocol";
--import { sameView } from "./demandView";
-+import { sameStops, sameView } from "./demandView";
- import { cellBox, cityReach, clusterView, reachView, splitClusters, type Cluster, type PopView } from "./demandClusters";
- import { editedStations, fareOf, faresMoved, lastNet, nodeMap, remapKept, RUN_SHIFT_MIN, WINDOW_EDIT_MIN, withinNoise } from "./demandWorkerNet";
- import { dropSpareParts, forget, recompose } from "./demandWorkerPacks";
-@@ -223,7 +223,7 @@ async function agreeSplit(
+@@ -11,7 +11,7 @@ import { dropSpareParts, forget, recompose } from "./demandWorkerPacks";
+ import { assignParts } from "./demandWorkerMarket";
+ import { answerWaiting } from "./demandWorkerQuery";
+ import { jobTools, type JobCtx, type LocalBooks } from "./demandWorkerTools";
+-import { auxJobs, boxes, capRatio, cities, CITY_ORDER, cityOn, everyday, factsIn, fullTrail, groupOf, held, heldOn, heldQ, holdFinal, inbox, inHand, keptIn, LOCAL, LOCAL_SHARE_MAX, marketFare, marketNet, marketOn, marketParts, maskOf, passByRound, passMs, passPrior, ready, ROUND_DECAY, roundsHeld, sendMessage, sharedMkt, sharedParts, state, sumsByRound, versions, viewOf, waitWake, Work, zonesIn, KEEP_VERSIONS, type Agreed, type FareOf, type JobCluster, type Population, type Reader, type ShownIn, type Side, type SolveJob, type Sums } from "./demandWorkerState";
++import { auxJobs, boxes, capRatio, cities, CITY_ORDER, cityAt, cityOn, everyday, factsIn, fullTrail, groupOf, held, heldOn, heldQ, holdFinal, inbox, inHand, keptIn, LOCAL, LOCAL_SHARE_MAX, marketFare, marketLeft, marketNet, marketOn, marketParts, maskOf, passByRound, passMs, passPrior, ready, ROUND_DECAY, roundsHeld, sendMessage, sharedMkt, sharedParts, state, sumsByRound, versions, viewOf, waitWake, Work, zonesIn, KEEP_VERSIONS, type Agreed, type FareOf, type JobCluster, type Population, type Reader, type ShownIn, type Side, type SolveJob, type Sums } from "./demandWorkerState";
+ 
+ export type EditInfo = {
+   fresh: Population[];
+@@ -223,7 +223,10 @@ async function agreeSplit(
    noisy: boolean,
    noiseOk: (c: JobCluster) => boolean,
    citiesOf: (c: JobCluster, f: Population[]) => CityId[],
 -  intact: (c: JobCluster, p: Population) => boolean,
 +  touched: (c: JobCluster) => Population[],
++  on: ((id: CityId) => boolean) | null,
++  zoneOf: (c: JobCluster, p: Population) => CityId | undefined,
++  pending: Set<JobCluster>,
    localable: boolean,
  ): Promise<{ agreed: Map<JobCluster, Agreed>; agreedEnds: boolean } | null> {
    const { job, sp, allP, solvesQ, maskOfPop, localHeld, getFareNow, prevOf } = r;
-@@ -241,13 +241,14 @@ async function agreeSplit(
+@@ -241,21 +244,31 @@ async function agreeSplit(
    const factsOf = (c: JobCluster): ClusterFacts | null => {
      if (!c.pops.length) return null;
      // (T-3373 B stage 8: a re-deal that adds or drops periods for a population must run setUp to solve gained periods and forget dropped ones)
 -    const f: ClusterFacts = { pops: c.pops.length, part: !!c.part, same: c.pops.every((p) => held.get(p) === c.sig && (p.solved_mask() & allMask) === maskOfPop(p)) && !(job.refresh && localHeld(c)), noise: noisy && !job.refresh && noiseOk(c) };
-+    // (MOD, view only: a zone left as it was, now on screen, makes its cluster solve again)
-+    const f: ClusterFacts = { pops: c.pops.length, part: !!c.part, same: !(job.viewOnly && localable && touched(c).length) && c.pops.every((p) => held.get(p) === c.sig && (p.solved_mask() & allMask) === maskOfPop(p)) && !(job.refresh && localHeld(c)), noise: noisy && !job.refresh && noiseOk(c) };
++    const hit = localable ? touched(c) : [], onScreen = !!on && c.cities.some(on);
++    // MOD (view only): on screen, what holds a period from a local solve: the refresh's
++    const localShown = () => onScreen && c.pops.some((p) => (p instanceof IntercityApi || on!(zoneOf(c, p)!)) && state.units.some((q) => solvesQ(p, q) && heldQ.get(p)?.[q]?.endsWith(LOCAL)));
++    // what the market's trips were last solved on against this network
++    const prev = prevOf.get(c), mPart = prev ?? c.part;
++    const kept = mPart ?? c.pops.find((p) => !hit.includes(p));
++    const base = localable && kept && lastNet ? marketNet.get(kept) : undefined;
++    const ed = base ? editedStations(base, lastNet!, nodeMap(base, lastNet!)) : null;
++    const fares = localable && kept ? (!marketFare.has(kept) || faresMoved(marketFare.get(kept)!, getFareNow())) : undefined;
++    const intercity = localable && kept ? (!!prev || fares || (!!ed && (ed.switched || ed.stopMinutes >= WINDOW_EDIT_MIN || ed.shift >= RUN_SHIFT_MIN))) : undefined;
++    // (the networks are compared whole, so only a cluster whose own network moved counts)
++    if (c.part && (marketLeft.has(c.part) || (on && intercity && held.get(mPart!) !== c.sig))) pending.add(c);
++    // (MOD, view only: a zone or the market left as it was, now on screen, makes its cluster solve again)
++    const f: ClusterFacts = { pops: c.pops.length, part: !!c.part, same: !(on && (hit.length || (onScreen && pending.has(c)))) && c.pops.every((p) => held.get(p) === c.sig && (p.solved_mask() & allMask) === maskOfPop(p)) && !(job.refresh && (on ? localShown() : localHeld(c))), noise: noisy && !job.refresh && noiseOk(c) };
      if (!localable) return f;
      const rf = c.pops.filter((p) => held.get(p) !== c.sig);
      const frozen = c.pops.every((p) => { const needM = maskOfPop(p); return rf.includes(p) || ((p.solved_mask() & needM) === needM && state.mine.every((q) => { if (!solvesQ(p, q)) return true; const h = heldQ.get(p)?.[q]; return h === c.psig[q] || h === c.psig[q] + LOCAL; })); });
      f.refine = { zones: citiesOf(c, rf), n: rf.length, kept: keptIn(c, state.mine, rf, solvesQ), market: rf.some((p) => p instanceof IntercityApi), frozen, trail: trailMask(c, c.pops.filter((p) => !rf.includes(p))) };
-     if (!job.refresh) {
+-    if (!job.refresh) {
 -      const fresh = c.pops.filter((p) => !(p instanceof IntercityApi) && !intact(c, p));
-+      const fresh = touched(c);
-       const prev = prevOf.get(c), mPart = prev ?? c.part;
+-      const prev = prevOf.get(c), mPart = prev ?? c.part;
++    if (!job.refresh || on) {
++      const fresh = hit;
        const mNeed = c.part ? maskOfPop(c.part) : 0, ok = !mPart || (marketOn.has(mPart) && (mPart.solved_mask() & mNeed) === mNeed);
-       const kept = mPart ?? c.pops.find((p) => !fresh.includes(p));
-@@ -255,7 +256,9 @@ async function agreeSplit(
-       const ed = base ? editedStations(base, lastNet!, nodeMap(base, lastNet!)) : null;
-       const fares = kept ? (!marketFare.has(kept) || faresMoved(marketFare.get(kept)!, getFareNow())) : undefined;
-       const intercity = kept ? (!!prev || fares || (!!ed && (ed.switched || ed.stopMinutes >= WINDOW_EDIT_MIN || ed.shift >= RUN_SHIFT_MIN))) : undefined;
+-      const kept = mPart ?? c.pops.find((p) => !fresh.includes(p));
+-      const base = kept && lastNet ? marketNet.get(kept) : undefined;
+-      const ed = base ? editedStations(base, lastNet!, nodeMap(base, lastNet!)) : null;
+-      const fares = kept ? (!marketFare.has(kept) || faresMoved(marketFare.get(kept)!, getFareNow())) : undefined;
+-      const intercity = kept ? (!!prev || fares || (!!ed && (ed.switched || ed.stopMinutes >= WINDOW_EDIT_MIN || ed.shift >= RUN_SHIFT_MIN))) : undefined;
 -      f.edit = { zones: citiesOf(c, fresh), n: fresh.length, kept: keptIn(c, state.mine, fresh, solvesQ), ok, ms: msOf(fresh), all: msOf(c.pops), trail: trailMask(c, c.pops.filter((p) => !fresh.includes(p))), window: !!mPart && ok && !!ed && (!!prev || ed.minutes >= WINDOW_EDIT_MIN || ed.switched), ...(intercity !== undefined ? { intercity } : {}) };
-+      f.edit = { zones: citiesOf(c, fresh), n: fresh.length, kept: keptIn(c, state.mine, fresh, solvesQ), ok, ms: msOf(fresh), all: msOf(c.pops), trail: trailMask(c, c.pops.filter((p) => !fresh.includes(p))), window: !!mPart && ok && !!ed && (!!prev || ed.minutes >= WINDOW_EDIT_MIN || ed.switched), ...(intercity !== undefined ? { intercity } : {}),
-+        // MOD (view only)
-+        ...(job.viewOnly ? { view: { fares: !!fares, trail: trailMask(c, c.pops.filter((p) => !(p instanceof IntercityApi) && !fresh.includes(p))), kept: keptIn(c, state.mine, c.part ? [...fresh, c.part] : fresh, solvesQ) } } : {}) };
++      // MOD (view only): the zones solved with the market: those the edit touched, and with `viewAll` every one on screen
++      const wide = c.pops.filter((p) => !(p instanceof IntercityApi) && (hit.includes(p) || (!!on && !!job.viewAll && on(zoneOf(c, p)!))));
++      f.edit = { zones: citiesOf(c, fresh), n: fresh.length, kept: keptIn(c, state.mine, fresh, solvesQ), ok, ms: msOf(fresh), all: msOf(on ? c.pops.filter((p) => p === c.part || wide.includes(p)) : c.pops), trail: trailMask(c, c.pops.filter((p) => !fresh.includes(p))), window: !!mPart && ok && !!ed && (!!prev || ed.minutes >= WINDOW_EDIT_MIN || ed.switched), ...(intercity !== undefined ? { intercity: intercity || pending.has(c) } : {}),
++        ...(on ? { view: { zones: citiesOf(c, wide), n: wide.length, trail: trailMask(c, c.pops.filter((p) => !(p instanceof IntercityApi) && !wide.includes(p))), kept: keptIn(c, state.mine, c.part ? [...wide, c.part] : wide, solvesQ), prev: !!prev } } : {}) };
      }
      return f;
    };
-@@ -280,13 +283,28 @@ async function agreeSplit(
+@@ -280,18 +293,37 @@ async function agreeSplit(
      // T-1733: the touched zones solved locally first, unless they took 35% or more of the cluster's changed
      // periods' passes in its last whole solve (T-3512; T-2188: a city edit keeps its local solve regardless)
      const en = list.reduce((s, [, f]) => s + f.edit!.n, 0), hasPart = list.some(([, f]) => f.part);
 -    const kept = keptBy((f) => f.edit!.kept), need = all & ~kept;
-+    // MOD (view only): while memory is short the cluster's whole solve is of the touched zones and, where the edit moves
-+    // the longer trips, the market, crowding on what the other zones last solved; not where fares moved (every zone's
-+    // riders weigh them) nor where nothing would stay frozen
-+    const mFact = hasPart ? list.find(([, f]) => f.part) : list.find(([, f]) => f.edit!.intercity !== undefined);
++    // MOD (view only): the cluster's whole solve is of the touched zones (`viewAll`: and the others on screen) and, where
++    // the edit moves its longer trips and it is on screen, the market, crowding on what the other zones last solved; all
++    // of it where nothing would stay frozen
++    const onScreen = !!on && c.cities.some(on), parts = list.filter(([, f]) => f.part).length;
 +    const viewKept = keptBy((f) => f.edit!.view?.kept ?? 0), viewNeed = all & ~viewKept;
-+    // (a market with no full trail cannot stay frozen: solved too)
-+    const viewMarket = hasPart && ((mFact?.[1].edit?.intercity ?? true) || !list.every(([, f]) => f.edit!.ok && (f.edit!.trail & viewNeed) === viewNeed));
-+    const viewFrozen = pops - en - list.filter(([, f]) => f.part).length;
-+    const view = !!job.viewOnly && viewFrozen > 0 && list.every(([, f]) => !!f.edit!.view && !f.edit!.view.fares && (f.edit!.view.trail & viewNeed) === viewNeed);
-+    if (import.meta.env.DEV && job.viewOnly) console.info(`MOD view only v${job.version}: ${view ? "yes" : "no"}, ${en} touched and ${viewFrozen} frozen of ${pops} populations (${zones((f) => f.edit!.zones).join(",")} of ${c.cities.join(",")}), market ${viewMarket}, ${list.map(([w, f]) => `worker ${w} fares ${f.edit!.view?.fares} trail ${f.edit!.view?.trail.toString(2)} need ${viewNeed.toString(2)} ok ${f.edit!.ok} intercity ${f.edit!.intercity}`).join("; ")}`); // i18n-ignore
++    const wideN = list.reduce((n, [, f]) => n + (f.edit!.view?.n ?? 0), 0), viewFrozen = pops - wideN - parts;
++    const moves = list.some(([, f]) => f.part && f.edit!.intercity !== false);
++    // (a market with no full trail, or a new one, cannot stay frozen: solved too)
++    const viewMarket = hasPart && ((onScreen && (moves || !!job.refresh)) || !list.every(([, f]) => f.edit!.ok && !f.edit!.view?.prev && (f.edit!.trail & viewNeed) === viewNeed));
++    const view = !!on && viewFrozen > 0 && list.every(([, f]) => !!f.edit!.view && (f.edit!.view.trail & viewNeed) === viewNeed);
++    if (import.meta.env.DEV && on) console.info(`MOD view only v${job.version}${job.refresh ? " refresh" : ""}: ${view ? "yes" : "no"}, ${en} touched, ${wideN} solved and ${viewFrozen} frozen of ${pops} populations (${zones((f) => f.edit!.view?.zones ?? []).join(",")} of ${c.cities.join(",")}), market ${viewMarket}, ${list.map(([w, f]) => `worker ${w} trail ${f.edit!.view?.trail.toString(2)} need ${viewNeed.toString(2)} ok ${f.edit!.ok} intercity ${f.edit!.intercity}`).join("; ")}`); // i18n-ignore
 +    if (view) {
 +      out.kept = viewKept;
-+      out.view = { zones: zones((f) => f.edit!.zones), locals: list.filter(([, f]) => f.edit!.n > 0 || (viewMarket && f.part)).map(([w]) => w), market: viewMarket };
++      out.view = { zones: zones((f) => f.edit!.view!.zones), locals: list.filter(([, f]) => f.edit!.view!.n > 0 || (viewMarket && f.part)).map(([w]) => w), market: viewMarket };
 +    }
++    // (MOD: the refresh has no local stage)
++    if (job.refresh) return out;
 +    const kept = view ? viewKept : keptBy((f) => f.edit!.kept), need = all & ~kept;
      if ((!hasPart && en >= pops) || !list.every(([, f]) => f.edit!.ok && (f.edit!.trail & need) === need)) return out;
      let fr = 0, al = 0, known = true;
@@ -6289,35 +6395,60 @@ index f4b75c8..3ff74ca 100644
      const share = !known ? -1 : al > 0 ? fr / al : 0;
      const mHolder = hasPart ? list.find(([, f]) => f.part) : list.find(([, f]) => f.edit!.intercity !== undefined);
 -    const intercity = mHolder?.[1].edit?.intercity ?? true;
-+    // (MOD, view only: with no market there is nothing past the touched zones to solve: their local result is the final)
-+    const intercity = (mHolder?.[1].edit?.intercity ?? true) && !(view && !hasPart);
++    // (MOD, view only: with no market and no other zone to solve, the touched zones' local result is the final)
++    const intercity = (mHolder?.[1].edit?.intercity ?? true) && !(view && !viewMarket && wideN === en);
      const whole = share >= shareMax;
      if (import.meta.env.DEV) console.info(`T3373 v${job.version} split: ${en} of ${pops} populations touched, ${Math.round(100 * share)}% of the cluster's passes${whole ? ", solved whole at once unless a city edit" : ""}`); // i18n-ignore
++    const win = !(view && !viewMarket) && list.some(([, f]) => f.edit!.window);
      const touchedLocals = list.filter(([, f]) => f.edit!.n > 0).map(([w]) => w);
-@@ -345,10 +363,21 @@ export async function planJob(r: Prep) {
-   const citiesOf = (c: JobCluster, f: Population[]) => c.cities.filter((id) => f.includes(cities.get(id)!) || (everyday.has(id) && f.includes(everyday.get(id)!)));
-   // T-1733: a city population holding every period solved on the view it has now
+     out.kept = kept;
+-    out.edit = { zones: zones((f) => f.edit!.zones), window: list.some(([, f]) => f.edit!.window), locals: list.filter(([, f]) => f.edit!.n > 0 || f.edit!.window).map(([w]) => w), touchedLocals, intercity, whole, en };
++    out.edit = { zones: zones((f) => f.edit!.zones), window: win, locals: list.filter(([, f]) => f.edit!.n > 0 || (win && f.edit!.window)).map(([w]) => w), touchedLocals, intercity, whole, en };
+     return out;
+   };
+   const own = state.jobClusters.map(factsOf);
+@@ -347,11 +379,39 @@ export async function planJob(r: Prep) {
    const intact = (c: JobCluster, p: Population) => { const needM = maskOfPop(p); return cityOn.has(p) && (p.solved_mask() & needM) === needM && sameView(cityOn.get(p)!, viewOf(c, p)); };
-+  // MOD (view only): a city population off screen whose lines only run otherwise: left as it last solved, its route nodes
-+  // being the same ones, until it is looked at or memory has room
-+  const onScreen = job.viewOnly && new Set<CityId>(job.viewOnly);
-+  const zoneOf = (c: JobCluster, p: Population) => c.cities.find((id) => cities.get(id) === p || everyday.get(id) === p);
-+  const leaves = (c: JobCluster, p: Population) => {
-+    const id = onScreen && zoneOf(c, p);
-+    if (!id || onScreen!.has(id) || !cityOn.has(p)) return false;
-+    const needM = maskOfPop(p);
-+    return (p.solved_mask() & needM) === needM && sameStops(cityOn.get(p)!, viewOf(c, p));
-+  };
-+  const touched = (c: JobCluster) => c.pops.filter((p) => !(p instanceof IntercityApi) && !intact(c, p) && !leaves(c, p));
    const localable = !job.barrier && !job.fresh && !only && state.mine.length > 0;
    let agreedEnds = false;
++  // MOD (view only): each cluster's city populations whose inputs moved since they solved: those to solve, and those left
++  // as they last solved, being off screen (or, in a load's solve, their cluster being kept: settled below), which are read
++  // through the route nodes they solved on, carried to this network (`cityAt`)
++  const shownIn = sp && localable && job.viewOnly ? new Set<CityId>(job.viewOnly) : null;
++  const on = shownIn && ((id: CityId) => shownIn.has(id));
++  const zoneOf = (c: JobCluster, p: Population) => c.cities.find((id) => cities.get(id) === p || everyday.get(id) === p);
++  const hitOf = new Map<JobCluster, Population[]>(), leftOf = new Map<JobCluster, Map<Population, PopView>>();
++  for (const c of state.jobClusters) {
++    const hit: Population[] = [], left = new Map<Population, PopView>();
++    for (const p of c.pops) {
++      if (p instanceof IntercityApi || intact(c, p)) continue;
++      const was = cityOn.get(p), at = cityAt.get(p), needM = maskOfPop(p);
++      if (!sp || only || !was || !at || (p.solved_mask() & needM) !== needM || (localable && (!on || on(zoneOf(c, p)!)))) { hit.push(p); continue; }
++      left.set(p, viewOf(c, p));
++      c.views.set(p, { net: was.net, pads: was.pads, ...at });
++    }
++    hitOf.set(c, hit);
++    if (left.size) leftOf.set(c, left);
++  }
++  const touched = (c: JobCluster) => hitOf.get(c)!;
++  const pending = new Set<JobCluster>();
    if (sp && !only) {
 -    const res = await agreeSplit(r, noisy, noiseOk, citiesOf, intact, localable);
-+    const res = await agreeSplit(r, noisy, noiseOk, citiesOf, touched, localable);
++    const res = await agreeSplit(r, noisy, noiseOk, citiesOf, touched, on, zoneOf, pending, localable);
      if (!res) return null;
      agreed = res.agreed;
      agreedEnds = res.agreedEnds;
-@@ -451,7 +480,7 @@ export async function planJob(r: Prep) {
++    // (MOD, view only: one whose cluster is solved whole goes on this network with it)
++    for (const [c, left] of leftOf) {
++      const a = agreed.get(c)!;
++      if (!a.dirty || a.refine || a.view || (a.edit && agreedEnds)) continue;
++      for (const [p, v] of left) c.views.set(p, v);
++      leftOf.delete(c);
++    }
+   }
+   let noiseKept = 0;
+   if (noisy) {
+@@ -451,7 +511,7 @@ export async function planJob(r: Prep) {
      for (const c of dirty) {
        const ae = agreed.get(c)!.edit;
        if (!c.pops.length || !ae) continue;
@@ -6326,7 +6457,7 @@ index f4b75c8..3ff74ca 100644
        const prev = prevOf.get(c), mPart = prev ?? c.part;
        const kept = mPart ?? c.pops.find((p) => !fresh.includes(p)) ?? c.pops[0];
        const base = lastNet ? marketNet.get(kept) : undefined;
-@@ -468,7 +497,7 @@ export async function planJob(r: Prep) {
+@@ -468,7 +528,7 @@ export async function planJob(r: Prep) {
          const m = mPart.solved_mask(), sh = sharedMkt.get(mPart);
          if (!marketOn.has(mPart) || !state.mine.every((q) => m & (1 << q) || sh?.[q])) continue;
        }
@@ -6335,7 +6466,7 @@ index f4b75c8..3ff74ca 100644
        // (something must stay frozen: the market part, or a city; on all of Japan the cities are a fifth of a solve)
        // (T-2188: none touched past `sameView`'s tolerance, as more trains on a line at its most trains an hour: kept
        // here only for a city edit, below, which then ends with nothing solved)
-@@ -490,6 +519,16 @@ export async function planJob(r: Prep) {
+@@ -490,6 +550,16 @@ export async function planJob(r: Prep) {
        editOf.set(c, { fresh, sig: held.get(kept), ed, window: win, intercity, fares, whole: share >= shareMax, ...(prev ? { prev } : {}) });
      }
    }
@@ -6345,27 +6476,31 @@ index f4b75c8..3ff74ca 100644
 +  if (agreed) for (const c of dirty) {
 +    const v = agreed.get(c)!.view;
 +    if (!v || !c.pops.length) continue;
-+    const hit = touched(c), fresh = c.pops.filter((p) => (p instanceof IntercityApi ? v.market : hit.includes(p)));
++    const hit = touched(c), fresh = c.pops.filter((p) => (p instanceof IntercityApi ? v.market : hit.includes(p) || (!!job.viewAll && on!(zoneOf(c, p)!))));
 +    const kept = c.pops.find((p) => !fresh.includes(p) && !(p instanceof IntercityApi));
 +    viewOnlyOf.set(c, { fresh, sig: kept && held.get(kept) });
 +  }
    // T-2188: a city edit (no edited cluster here an intercity one) may end at its local result, the market left
    // frozen (no window: the result ends as the populations hold it): the page's `endLocal` once every solving
    // worker says so (`plan.final`), its clusters then holding it, with no whole solve; an intercity edit, or one
-@@ -518,11 +557,19 @@ export async function planJob(r: Prep) {
+@@ -518,11 +588,23 @@ export async function planJob(r: Prep) {
    const freshCities = (c: JobCluster) => agreed?.get(c)?.refine?.zones ?? citiesOf(c, localOf.get(c)!);
    const refined = (c: JobCluster) => (agreed ? !!agreed.get(c)!.refine : localOf.has(c));
    const edited = (c: JobCluster) => (agreed ? !!agreed.get(c)!.edit : editOf.has(c));
 -  return { ...r, agreed, keptOf, citiesOf, dirty, sideOf, shared, localOf, cq, mq, editOf, ends, editN, early, localKeep, ahead, onlyLines, groups, freshCities, refined, edited };
 +  // (MOD, view only: the zones the cluster's solve is of, null for all)
 +  const viewZonesOf = (c: JobCluster) => agreed?.get(c)?.view?.zones ?? null;
-+  // (MOD, view only: the zones left with figures from before their lines changed, once this solve ends)
-+  const left = state.jobClusters.flatMap((c) => {
-+    const whole = dirty.includes(c) && !refined(c) && !viewOnlyOf.has(c) && !(ends && editOf.has(c));
-+    const fresh = whole ? [] : touched(c);
-+    return whole ? [] : c.pops.filter((p) => !(p instanceof IntercityApi) && cityOn.has(p) && !intact(c, p) && (!dirty.includes(c) || !fresh.includes(p))).map((p) => zoneOf(c, p)!);
-+  });
-+  return { ...r, left, viewOnlyOf, viewZonesOf, agreed, keptOf, citiesOf, dirty, sideOf, shared, localOf, cq, mq, editOf, ends, editN, early, localKeep, ahead, onlyLines, groups, freshCities, refined, edited };
++  // (MOD, view only: the zones left with figures from before an edit touched them, or their longer trips, once this
++  // solve ends)
++  const left = agreed ? state.jobClusters.flatMap((c) => {
++    const a = agreed!.get(c)!, of = (ps: Iterable<Population>) => [...ps].map((p) => zoneOf(c, p)!);
++    const market = pending.has(c) && (a.dirty ? (a.view ? !a.view.market : !!a.edit && agreedEnds) : !a.noise);
++    if (market) marketLeft.add(c.part!);
++    return [...of(leftOf.get(c)?.keys() ?? []), ...(a.refine ? of(touched(c)).filter((id) => !a.refine!.zones.includes(id)) : []), ...(market ? c.cities : [])];
++  }) : [];
++  // (MOD, view only: what the refresh still has to solve, at the end of this solve)
++  const localShown = on && (() => state.jobClusters.some((c) => c.cities.some(on) && c.pops.some((p) => (p instanceof IntercityApi || on(zoneOf(c, p)!)) && state.units.some((q) => solvesQ(p, q) && heldQ.get(p)?.[q]?.endsWith(LOCAL)))));
++  return { ...r, left, localShown, viewOnlyOf, viewZonesOf, agreed, keptOf, citiesOf, dirty, sideOf, shared, localOf, cq, mq, editOf, ends, editN, early, localKeep, ahead, onlyLines, groups, freshCities, refined, edited };
  }
  
  export function setupWork(r: Plan) {
@@ -6374,7 +6509,7 @@ index f4b75c8..3ff74ca 100644
    // T-4220: the cluster a population's figures on screen were solved in, one object per cluster
    const shownOf = new Map<JobCluster, ShownIn>();
    const inOf = (c: JobCluster) => { let s = shownOf.get(c); if (!s) shownOf.set(c, (s = { zones: c.cities, marketKey: c.marketKey })); return s; };
-@@ -530,7 +577,7 @@ export function setupWork(r: Plan) {
+@@ -530,7 +612,7 @@ export function setupWork(r: Plan) {
    state.jobNodes = nodes;
    versions.set(job.version, { clusters: state.jobClusters, stations: n.stXY.length / 2, railed: n.stXY.length > 0 && n.lineN.length > 0, nodes, rounds: job.rounds, markets: sp && mSolver ? allP.filter((q) => mSolver[q] === sp.me) : marketQs, ...(sp ? { split: { market: !!regional } } : {}) });
    for (const v of versions.keys()) if (versions.size > KEEP_VERSIONS && v !== job.version) versions.delete(v);
@@ -6383,7 +6518,7 @@ index f4b75c8..3ff74ca 100644
    // T-2729: an edit's solve's units, as the loops below make them; a cluster's kept periods come
    // off as it is set up
    // T-3876: a barrier solve (a load's) is timed too: its units are a cluster's round of a period, and
-@@ -588,7 +635,7 @@ export function setupWork(r: Plan) {
+@@ -588,7 +670,7 @@ export function setupWork(r: Plan) {
      for (const c of early) {
        // (T-3373 B: under the split, the clusters this worker holds some of; a local solve only where it solves locally)
        if (sp && !c.pops.length) continue;
@@ -6392,7 +6527,7 @@ index f4b75c8..3ff74ca 100644
        const solves = (l?: { locals: number[] }) => !sp || !!l?.locals.includes(sp.me);
        if (e && (sp ? solves(agreed?.get(c)?.edit) : e.fresh.length > 0)) {
          const k = keptOf(c), sz = e.fresh.length || 1;
-@@ -616,8 +663,9 @@ export function setupWork(r: Plan) {
+@@ -616,8 +698,9 @@ export function setupWork(r: Plan) {
    // keeps the last solve's bubbles' sums (working out all of China's took 5-6 s)
    const keptSums = new Map<CityId, Map<number, Sums>>();
    // (T-2188: so does an edit's that ends at its local result, its touched zones solved)
@@ -6404,10 +6539,43 @@ index f4b75c8..3ff74ca 100644
      for (const [id] of jobLocal) {
        if (fresh.has(id)) continue;
        const k = new Map<number, Sums>();
+diff --git a/trainworld/app/src/workers/demandWorkerQuery.ts b/trainworld/app/src/workers/demandWorkerQuery.ts
+index 3f832b3..4d5eee1 100644
+--- a/trainworld/app/src/workers/demandWorkerQuery.ts
++++ b/trainworld/app/src/workers/demandWorkerQuery.ts
+@@ -535,7 +535,9 @@ function transfersAt(at: Version, allLive: boolean, nodes: Uint32Array, day: num
+       if (!any) continue;
+       const v = p.transfers_day(sel, day);
+       for (let k = 0; k + 2 < v.length; k += 3) {
+-        const key = view.nodeGlobal[v[k]] * jobNodes + view.nodeGlobal[v[k + 1]];
++        const from = view.nodeGlobal[v[k]], to = view.nodeGlobal[v[k + 1]];
++        if (from >= jobNodes || to >= jobNodes) continue; // (MOD, view only: a node gone since it solved)
++        const key = from * jobNodes + to;
+         sum.set(key, (sum.get(key) ?? 0) + (state.exactSums ? stepOf(v[k + 2]) : v[k + 2]));
+       }
+     }
 diff --git a/trainworld/app/src/workers/demandWorkerSolve.ts b/trainworld/app/src/workers/demandWorkerSolve.ts
-index 9f70d61..7c8b102 100644
+index 9f70d61..dc82834 100644
 --- a/trainworld/app/src/workers/demandWorkerSolve.ts
 +++ b/trainworld/app/src/workers/demandWorkerSolve.ts
+@@ -13,7 +13,7 @@ import { sideJob, snapPops } from "./demandWorkerAside";
+ import { planJob, prepareJob, setupWork, type RunState } from "./demandWorkerPlan";
+ import { layoutKeep } from "./demandLayoutSpan";
+ import { capOr, crowdOr, isBadLoad, type RefusalInfo } from "./crowdRefusal";
+-import { addPass, asF32, boardsOf, boxes, capRatio, cities, cityOn, dead, deal, everyday, factsIn, failed, goAllows, heap, held, heldOn, heldQ, holdFinal, heldSum, inbox, keepCapRatio, keepSums, keepTrail, keepTrails, LOCAL, marketOn, marketSt, maskOf, newSum, noteRecovered, onSide, oomNow, passMs, ready, roundsHeld, sendMessage, sharedMkt, sharedParts, sharedTrail, shownIntact, state, trail, unitMsLast, viewOf, waitWake, WHOLE_WAIT_MS, windowShown, yieldNow, type HeldLocal, type JobCluster, type PartSum, type Population, type Reader, type Side } from "./demandWorkerState";
++import { addPass, asF32, boardsOf, boxes, capRatio, cities, dead, deal, everyday, factsIn, failed, goAllows, heap, held, heldOn, heldQ, holdFinal, heldSum, inbox, keepCapRatio, keepSums, keepTrail, keepTrails, LOCAL, marketOn, marketSt, maskOf, newSum, noteRecovered, onSide, oomNow, passMs, ready, roundsHeld, sendMessage, setCityOn, sharedMkt, sharedParts, sharedTrail, shownIntact, state, trail, unitMsLast, viewOf, waitWake, WHOLE_WAIT_MS, windowShown, yieldNow, type HeldLocal, type JobCluster, type PartSum, type Population, type Reader, type Side } from "./demandWorkerState";
+ 
+ function setUp(r: RunState, c: JobCluster) {
+   const { job, sp, ctx, allP, marketQs, solvesQ, sideOf, tools: { setUpOrder, setUpPops } } = r;
+@@ -84,7 +84,7 @@ function solved(r: RunState, c: JobCluster) {
+     for (const q of state.units) if (solvesQ(p, q)) h[q] = c.psig[q];
+     heldOn.set(p, { sig: c.sig, psig: c.psig, shape: c.shape, net: c.net });
+     if (p instanceof IntercityApi) { const v = viewOf(c, p); marketOn.set(p, v.nodeGlobal); marketSt.set(p, { stLocal: v.stLocal, n: v.net.stXY.length / 2 }); }
+-    else cityOn.set(p, viewOf(c, p));
++    else setCityOn(p, viewOf(c, p));
+     holdNet(p);
+   }
+   if (sharing && c.part) sharedParts.add(c.part);
 @@ -341,20 +341,20 @@ function sendFrozen(r: RunState, c: JobCluster, hl: HeldLocal, ratioSig: string
      }
      const [f, rd] = comeRaw([c], q, hereQ), both = newSum(2 * N);
@@ -6433,6 +6601,15 @@ index 9f70d61..7c8b102 100644
      return [...hs].sort((x, y) => x - y);
    };
    return { idx: state.jobClusters.indexOf(c), me: sp!.me, market: sp!.market, marketAt: (q) => mSolver?.[q] ?? null, locals: l.locals, localsQ, holders: a.holders, holdersQ: (q) => solversOf(c, q), solvesQ, window: hasWin, tag };
+@@ -507,7 +507,7 @@ async function runEditLocal(r: RunState) {
+         break;
+       }
+       if (!ok) { r.stale = true; break; }
+-      for (const p of e.fresh) { cityOn.set(p, viewOf(c, p)); if (c.part) holdNet(p); } // (T-4237: with no market part the baseline stays at the last whole solve)
++      for (const p of e.fresh) { setCityOn(p, viewOf(c, p)); if (c.part) holdNet(p); } // (T-4237: with no market part the baseline stays at the last whole solve)
+       // T-2532: the touched zones' bubbles from this result, ahead of it, as a round's go ahead of
+       // its last result; the whole solve's of the same round replace them
+       for (const id of own) keepSums(job.version, [job.rounds], id, cities.get(id)!, undefined, true);
 @@ -576,7 +576,9 @@ async function runEditLocal(r: RunState) {
    else if (ends && !r.stale) {
      // (T-2188: `whole` came instead, as when another worker solves nothing locally)
@@ -6453,13 +6630,22 @@ index 9f70d61..7c8b102 100644
    for (const c of early) {
      if (r.stale) break;
      // (T-2188: its local results went as they landed; the last one's figures go with the solve's, below)
+@@ -602,7 +604,7 @@ async function runEarly(r: RunState) {
+       for (const p of c.pops) {
+         holdFinal(p, c.sig);
+         if (!fresh.includes(p)) continue;
+-        cityOn.set(p, viewOf(c, p));
++        setCityOn(p, viewOf(c, p));
+         shownIntact.set(p, inOf(c));
+         holdNet(p);
+         const h = heldQ.get(p)!;
 @@ -621,6 +623,37 @@ async function runEarly(r: RunState) {
        if (r.snapping) sendShown(r, [c], true);
        continue;
      }
-+    // MOD (view only): while memory is short, the touched zones and the market alone, on what the other zones last solved
-+    // (`localSolve`, as a refine). Every population then holds the cluster as solved locally (`LOCAL`), so the idle
-+    // refresh solves it whole once memory has room
++    // MOD (view only): the zones on screen (or those of them touched) and the market alone, on what the other zones last
++    // solved (`localSolve`, as a refine). The others then hold the cluster as solved locally (`LOCAL`), and so do the ones
++    // solved where some on screen were left (no `viewAll`), for the idle refresh
 +    const vo = viewOnlyOf.get(c);
 +    if (vo) {
 +      const t0 = performance.now(), hl = heldLocal(r, c, "view"), keep = keptOf(c);
@@ -6468,11 +6654,11 @@ index 9f70d61..7c8b102 100644
 +      for (const p of c.pops) {
 +        holdFinal(p, c.sig);
 +        const h = heldQ.get(p) ?? [];
-+        for (const q of state.mine) if (solvesQ(p, q) && !(keep & (1 << q))) h[q] = c.psig[q] + LOCAL;
++        for (const q of state.mine) if (solvesQ(p, q) && !(keep & (1 << q))) h[q] = c.psig[q] + (job.viewAll && vo.fresh.includes(p) ? "" : LOCAL);
 +        heldQ.set(p, h);
 +        if (!vo.fresh.includes(p)) continue;
 +        if (p instanceof IntercityApi) { const v = viewOf(c, p); marketOn.set(p, v.nodeGlobal); marketSt.set(p, { stLocal: v.stLocal, n: v.net.stXY.length / 2 }); windowShown.delete(p); }
-+        else cityOn.set(p, viewOf(c, p));
++        else setCityOn(p, viewOf(c, p));
 +        shownIntact.set(p, inOf(c));
 +        if (c.part) holdNet(p);
 +      }
@@ -6491,8 +6677,17 @@ index 9f70d61..7c8b102 100644
      setUp(r, c);
      if (!(await agreeKeep(r, [c]))) { r.stale = true; break; }
      if (state.work) for (const q of state.mine) if (c.reuse & (1 << q)) for (let round = 0; round <= job.rounds; round++) { const x = roundExp(c, q, round); state.work.plan(1, -1, x === null ? null : -x, inView(c, 1), q, roundSize(c, round)); }
+@@ -923,7 +956,7 @@ function finishJob(r: RunState) {
+       if (row.some((v) => v >= 0)) unitMs[MARKET_POP] = row;
+     }
+   }
+-  sendMessage({ kind: "done", version: job.version, memBytes: wasm_memory_bytes(), heap: heap(), clusters: [state.jobClusters.length - dirty.length, dirty.length], periods: [r.periodsKept, ctx.periodsSolved], ...(dirty.some(refined) ? { local: dirty.filter(refined).flatMap(freshCities) } : {}), ...(state.jobClusters.some(localHeld) ? { localHeld: true } : {}), ...(unitMs ? { unitMs } : {}) });
++  sendMessage({ kind: "done", version: job.version, memBytes: wasm_memory_bytes(), heap: heap(), clusters: [state.jobClusters.length - dirty.length, dirty.length], periods: [r.periodsKept, ctx.periodsSolved], ...(dirty.some(refined) ? { local: dirty.filter(refined).flatMap(freshCities) } : {}), ...(state.jobClusters.some(localHeld) ? { localHeld: true } : {}), ...(r.localShown ? { localShown: r.localShown() } : {}), ...(unitMs ? { unitMs } : {}) });
+ }
+ 
+ export async function run() {
 diff --git a/trainworld/app/src/workers/demandWorkerState.ts b/trainworld/app/src/workers/demandWorkerState.ts
-index 971e1b1..b289279 100644
+index 971e1b1..eceb81a 100644
 --- a/trainworld/app/src/workers/demandWorkerState.ts
 +++ b/trainworld/app/src/workers/demandWorkerState.ts
 @@ -10,7 +10,7 @@ import { cellBox, type Box, type Cluster, type PopView } from "./demandClusters"
@@ -6522,6 +6717,23 @@ index 971e1b1..b289279 100644
  /** T-3373 B: this worker's sum and the other holders', each whole steps (exact sums), so in any order */
  export const heldSum = (own: PartSum, others: PartSum[]): Float32Array => {
    if (!(own instanceof Float64Array)) { const t = own.slice(); for (const o of others) for (let k = 0; k < t.length; k++) t[k] += o[k]; return asF32(t); }
+@@ -358,6 +360,16 @@ export const marketFare = new Map<Population, FareOf>();
+ /** T-1733: the view each city population holds every one of its periods solved on, untouched since
+  * (a population set on a network again is dropped from it) */
+ export const cityOn = new Map<Population, PopView>();
++/** MOD (view only): per city population, its view's maps carried to the network now (`remapKept`; 0xffffffff and -1 where
++ * gone), so one left as it last solved is read through the route nodes and stations it solved on */
++export const cityAt = new Map<Population, { nodeGlobal: Uint32Array; stLocal: Int32Array }>();
++/** MOD (view only): the market parts whose longer trips an edit moved that were left as they last solved, their cluster
++ * being off screen (until set up again, `disturbed`) */
++export const marketLeft = new Set<Population>();
++export function setCityOn(p: Population, v: PopView) {
++  cityOn.set(p, v);
++  cityAt.set(p, { nodeGlobal: v.nodeGlobal, stLocal: v.stLocal });
++}
+ /** T-1733: a market part's route nodes on the network now, for the network it holds solved, untouched
+  * since; remapped as each solve starts */
+ export const marketOn = new Map<IntercityApi, Uint32Array>();
 diff --git a/trainworld/app/src/workers/demandWorkerTools.ts b/trainworld/app/src/workers/demandWorkerTools.ts
 index 00c9633..af7929d 100644
 --- a/trainworld/app/src/workers/demandWorkerTools.ts
@@ -7341,16 +7553,14 @@ index 29610f7..2d48255 100644
      exact: a.line_exact(id),
 diff --git a/trainworld/app/src/workers/viewHold.test.ts b/trainworld/app/src/workers/viewHold.test.ts
 new file mode 100644
-index 0000000..306c399
+index 0000000..535c011
 --- /dev/null
 +++ b/trainworld/app/src/workers/viewHold.test.ts
-@@ -0,0 +1,56 @@
+@@ -0,0 +1,47 @@
 +// MOD (view only): the zones an edit touches (viewHold.ts)
 +// Run with: npx vite-node src/workers/viewHold.test.ts
 +import { editZones } from "./viewHold";
 +import type { Service } from "./demandClientCores";
-+import { sameStops, sameView } from "./demandView";
-+import type { PopView } from "./demandClusters";
 +
 +const test = (name: string, run: () => void) => { run(); console.log(`ok ${name}`); };
 +const equal = (a: unknown, b: unknown) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${JSON.stringify(a)}, not ${JSON.stringify(b)}`); };
@@ -7385,30 +7595,23 @@ index 0000000..306c399
 +  equal(zones(svc(), svc({ stations: [st("a", 1, 0), st("b", 2, 0), st("c", 101, 1), st("d", 102, 2)] })), ["far"]);
 +  equal(zones(svc(), svc({ stations: [st("a", 1, 0), st("b", 2, 0), st("c", 101, 1), st("d", 210, 1)] })), ["far", "third"]);
 +});
++test("a line's own fare touches its zones, also gone with its line", () => {
++  const fare = (lines: Record<string, number>) => ({ base: 1, perKm: 1, lines }) as Service["fare"];
++  equal(zones(svc({ fare: fare({ near: 1, far: 1 }) }), svc({ fare: fare({ near: 1, far: 1.2 }) })), ["far"]);
++  equal(zones(svc({ fare: fare({ near: 1, far: 1 }) }), svc({ fare: fare({ near: 1 }), lines: [line("near", ["a", "b"])] })), ["far"]);
++});
 +test("a passage touches both ends, and fares everyone", () => {
 +  equal(zones(svc(), svc({ passages: [["a", "b"]] })), ["near"]);
 +  equal(zones(svc(), svc({ fare: { base: 2, perKm: 1 } })), null);
 +});
-+
-+const view = (over: object = {}, pads: number[] = []) => ({ pads, net: { stops: Uint32Array.of(0, 1, 2, 3), lineN: Uint32Array.of(4), stXY: Float32Array.of(0, 0, 1, 0, 2, 0, 3, 0), complex: Uint32Array.of(5, 5, 9, 9), times: Float32Array.of(60, 60, 60), tph: Float32Array.of(4, 4, 4), ...over } }) as unknown as PopView;
-+test("a line's times and trains leave its stops the same", () => {
-+  const v = view({ times: Float32Array.of(90, 60, 60), tph: Float32Array.of(8, 4, 4), complex: Uint32Array.of(1, 1, 2, 2) });
-+  equal([sameView(view(), v), sameStops(view(), v)], [false, true]);
-+});
-+test("a stop, a station or a pad moved does not", () => {
-+  equal(sameStops(view(), view({ stops: Uint32Array.of(0, 1, 3, 2) })), false);
-+  equal(sameStops(view(), view({ stXY: Float32Array.of(0, 0, 1, 0, 2, 0, 3, 1) })), false);
-+  equal(sameStops(view(), view({}, [0])), false);
-+  equal(sameStops(view(), view({ passages: Uint32Array.of(0, 2) })), false);
-+});
 diff --git a/trainworld/app/src/workers/viewHold.ts b/trainworld/app/src/workers/viewHold.ts
 new file mode 100644
-index 0000000..6ff8aa4
+index 0000000..cec26e6
 --- /dev/null
 +++ b/trainworld/app/src/workers/viewHold.ts
-@@ -0,0 +1,40 @@
-+// MOD (view only): the zones an edit touches, for an edit made while memory is short: one touching no zone on screen
-+// waits (workers/demandClient.ts `viewHolds`). No worker or map imports, so tests can run it.
+@@ -0,0 +1,48 @@
++// MOD (view only): the zones an edit touches: one touching no zone on screen waits
++// (workers/demandClient.ts `viewHolds`). No worker or map imports, so tests can run it.
 +
 +import type { CityId } from "../game/cities";
 +import type { Service } from "./demandClientCores";
@@ -7424,10 +7627,18 @@ index 0000000..6ff8aa4
 +  return (s) => (s.complex === undefined ? s.id : names.get(s.complex)!);
 +}
 +
++/** The fares every line shares, as text, and each line's own */
++function lineFares(s: Service): { rest: string; lines: Record<string, number> } {
++  const { lines, ...rest } = s.fare as Service["fare"] & { lines?: Record<string, number> };
++  return { rest: JSON.stringify(rest), lines: lines ?? {} };
++}
++
 +/** The zones holding what changed from `prev` to `next`: a station built, moved, removed or altered, every stop of a line
 + * added, removed or altered, both ends of a passage. Null where the change is everyone's (the fares, the borders). */
 +export function editZones(prev: Service, next: Service, zoneOf: (s: { x: number; y: number }) => CityId): Set<CityId> | null {
-+  if (JSON.stringify(prev.fare) !== JSON.stringify(next.fare) || prev.borders !== next.borders) return null;
++  // (each line's own fare is that line's: a line removed takes its row out of the table)
++  const fareA = lineFares(prev), fareB = lineFares(next);
++  if (fareA.rest !== fareB.rest || prev.borders !== next.borders) return null;
 +  const was = new Map(prev.stations.map((s) => [s.id, s])), now = new Map(next.stations.map((s) => [s.id, s]));
 +  const zones = new Set<CityId>();
 +  const at = (id: string) => { for (const m of [was, now]) { const s = m.get(id); if (s) zones.add(zoneOf(s)); } };
@@ -7439,7 +7650,7 @@ index 0000000..6ff8aa4
 +  const text = (l: Line) => JSON.stringify({ ...l, runCost: undefined });
 +  const lines = new Map(prev.lines.map((l) => [l.id, l])), has = new Set(next.lines.map((l) => l.id));
 +  const stops = (l: Line) => { for (const id of new Set([...l.stops, ...(l.back ?? []), ...(l.backRun?.stops ?? [])])) at(id); };
-+  for (const l of next.lines) { const o = lines.get(l.id); if (o && text(o) === text(l)) continue; stops(l); if (o) stops(o); }
++  for (const l of next.lines) { const o = lines.get(l.id); if (o && text(o) === text(l) && fareA.lines[l.id] === fareB.lines[l.id]) continue; stops(l); if (o) stops(o); }
 +  for (const l of prev.lines) if (!has.has(l.id)) stops(l);
 +  for (const k of ["passages", "apart"] as const) {
 +    const a = new Set((prev[k] ?? []).map((p) => p.join())), b = new Set((next[k] ?? []).map((p) => p.join()));
