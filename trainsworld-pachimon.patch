@@ -1,9 +1,9 @@
 diff --git a/MOD-custom-timetable.md b/MOD-custom-timetable.md
 new file mode 100644
-index 0000000..ce43f07
+index 0000000..a7faef0
 --- /dev/null
 +++ b/MOD-custom-timetable.md
-@@ -0,0 +1,290 @@
+@@ -0,0 +1,304 @@
 +# Pachimon mod（時刻表カスタマイズ・端末間同期・区間の収支・走行中の列車・飛行機・信号場・観光路線 ほか）
 +
 +路線の停車地を1つ選び、そこを発車する時刻を自由に入力すると、列車（バス・フェリーも）がその時刻ちょうどに発車するようになる mod です。時刻表は曜日・祝日ごとに最大7通り作れます。
@@ -132,6 +132,19 @@ index 0000000..ce43f07
 +- 停車駅やホームは行きの向きだけで決まります。停車駅の編集で片方向（Shift+クリック）の指定はできず、帰りの停車駅は自動で両端だけになります。
 +- 「⇄」で向きを逆にします（停車駅を逆順にし、反対の終点方面のみになります）。
 +- 回送は駅の時刻表や需要計算に出ません。単線区間の行き違いでは、帰りの回送も通常の列車と同じように扱います。
++
++## 経由点の向き
++
++経由点（停車駅の編集中に線路を Shift+クリック、または停車駅の行の「経由点を追加」）は、行きと帰りのどちらかの列車だけが通るものです。どちらになるかは、置いたときに所要時間が短いほうでゲームが決めます。この mod では、その向きが見えて、選べます。
++
++- 路線パネルの停車駅リストで、経由点の行に向き（「○○方面」）が出ます。地図の経由点にカーソルを合わせても出ます。
++- 停車駅の編集中は、行の選択欄で **○○方面**・**△△方面**・**両方向** を選べます。
++- 反対の向きや両方向にすると、同じ場所を反対向きの列車が通ります。複線で線路が片方向なら、隣の線路に自動で置き直します。
++- 両方向の経由点は、動かすと両方の向きが一緒に動き、消すと両方とも消えます。
++- 向きを選んだ経由点を動かしても、向きは変わりません。動かした先をその向きの列車が通れないときだけ、もう一方の向きになります。
++- その向きで通れる経路がないときは変更できず、理由が出ます。
++- 一方通行の環状線には向きがないので、選択欄は出ません。
++- セーブの形式は変わりません（両方向は、行きの経由点と帰りの経由点を同じ場所に1つずつ置いたものとして保存します）。
 +
 +## 最高速度の下限
 +
@@ -288,6 +301,7 @@ index 0000000..ce43f07
 +  - `sim/src/track/net/cycle.rs`, `wasm/platforms.rs`, `wasm/timetable.rs`, `workers/clockSaveOpen.ts`：終点で折り返す向き
 +  - `game/memoryGuard.ts`（新規）, `workers/memoryPressure.ts`（新規）, `ui/MemoryGuardNote.tsx`（新規）, `workers/demandClientMemory.ts`, `workers/demandAside.ts`, `workers/demandLodState.ts`, `workers/demandClient.ts`, `workers/demandClientSolve.ts`, `workers/demandClientPacks.ts`, `workers/demandClientPublish.ts`, `workers/demandProtocol.ts`, `workers/demandWorkerPlan.ts`, `workers/demandWorkerSolve.ts`, `workers/demandWorkerState.ts`, `workers/demandWorkerTools.ts`, `game/clock.ts`, `map/tileCache.ts`, `map/mapView.ts`, `main.ts`：メモリ不足のときの自動抑制
 +  - `workers/viewHold.ts`（新規）, `workers/viewHold.test.ts`（新規）, `workers/demandClient.ts`, `workers/demandClientCores.ts`, `workers/demandClientSolve.ts`, `workers/demandClientPublish.ts`, `workers/demandPack.ts`, `workers/demandProtocol.ts`, `workers/demandWorkerPlan.ts`, `workers/demandWorkerSolve.ts`, `workers/demandWorkerNet.ts`, `workers/demandWorkerQuery.ts`, `workers/demandWorkerState.ts`, `workers/demandWorkerTools.ts`, `game/zones.ts`, `game/demand.ts`, `map/zoneFocus.ts`, `ui/StatusTag.tsx`：表示していない地域は計算しない
++  - `sim/src/track/wasm/vias.rs`, `sim/src/track/wasm/vias_tests.rs`, `game/viaDir.ts`（新規）, `ui/inspector/ExactStops.tsx`, `ui/inspector/LineInspector.tsx`, `ui/style-inspector.css`, `map/stopMarkers.ts`, `map/buildSound.ts`, `game/editCap.ts`, `workers/protocolEdits.ts`, `workers/editTraits.ts`, `workers/clockEdits.ts`, `workers/clockWord.ts`：経由点の向き
 +  - `public/debug-overlay.js`（新規）, `index.html`：`?debug=1`
 +  - `i18n/messages/*.json`, `i18n/messages/ja.json`, `i18n/context.json`, `i18n/sources/ja.json`
 +
@@ -653,6 +667,18 @@ index 39db8a0..a35e742 100644
  /** T-2045: the zones shown from their own solve during a game load (the focus pool), true once it
   * has its last round: settled, which counts as final until the load's whole solve replaces it */
  export const focusZones = signal<ReadonlyMap<CityId, boolean>>(new Map());
+diff --git a/trainworld/app/src/game/editCap.ts b/trainworld/app/src/game/editCap.ts
+index 566bb49..94c7860 100644
+--- a/trainworld/app/src/game/editCap.ts
++++ b/trainworld/app/src/game/editCap.ts
+@@ -96,6 +96,7 @@ function isQuiet(op: EditOp, w: WorldView): boolean {
+     case "oneWayStop":
+     case "lineVia":
+     case "dropVia":
++    case "viaDir":
+     case "moveVia":
+     case "dropCrossover":
+     case "platformStop":
 diff --git a/trainworld/app/src/game/fareCurve.ts b/trainworld/app/src/game/fareCurve.ts
 index afbf54e..471e89d 100644
 --- a/trainworld/app/src/game/fareCurve.ts
@@ -1448,6 +1474,36 @@ index f5be054..3f97d12 100644
  
  export interface UpgradeText {
    bit: number;
+diff --git a/trainworld/app/src/game/viaDir.ts b/trainworld/app/src/game/viaDir.ts
+new file mode 100644
+index 0000000..95e32ad
+--- /dev/null
++++ b/trainworld/app/src/game/viaDir.ts
+@@ -0,0 +1,24 @@
++// MOD (waypoint directions): which way a rail line's waypoint holds, and the words for it. One of both ways is two in the
++// sim, a waypoint of each run at one place (`TrackApi::set_line_via_dir`).
++
++import { t } from "../i18n";
++import type { LineStats, LineVia } from "./types";
++
++/** 0 the way out (the stops' order), 1 the way back, 2 both */
++export type ViaDir = 0 | 1 | 2;
++
++/** The waypoint of the other run at the same place as `v`. */
++export const viaTwin = (v: LineVia, vias: readonly LineVia[]): LineVia | undefined =>
++  vias.find((o) => o.run !== v.run && o.edge === v.edge && o.at === v.at);
++
++export const viaDirOf = (v: LineVia, vias: readonly LineVia[]): ViaDir => (viaTwin(v, vias) ? 2 : v.run === 1 ? 1 : 0);
++
++/** A line's two ways and both, by name; null for a line of one way round, whose waypoints have no other. */
++export function viaDirLabels(stops: readonly string[], st: Pick<LineStats, "loop" | "oneWay">, name: (id: string) => string): [string, string, string] | null {
++  const n = stops.length;
++  if (n < 2 || (st.loop && st.oneWay)) return null;
++  const at = (i: number) => name(stops[i] ?? "");
++  return st.loop
++    ? [t("schedulePanel.via", { station: at(1) }), t("schedulePanel.via", { station: at(n - 2) }), t("lineInspector.viaBoth")]
++    : [t("schedulePanel.to", { station: at(n - 1) }), t("schedulePanel.to", { station: at(0) }), t("lineInspector.viaBoth")];
++}
 diff --git a/trainworld/app/src/game/world.ts b/trainworld/app/src/game/world.ts
 index c87a7db..eb53aff 100644
 --- a/trainworld/app/src/game/world.ts
@@ -1483,7 +1539,7 @@ index 8c7bd37..367ef3b 100644
   * out from where their own bubbles show (`OVERVIEW_ZOOM`, map/intercityView.ts); further out the
   * overview's per-zone bubbles need no pack. */
 diff --git a/trainworld/app/src/i18n/context.json b/trainworld/app/src/i18n/context.json
-index 3c1f2e5..e282f94 100644
+index 3c1f2e5..82802bd 100644
 --- a/trainworld/app/src/i18n/context.json
 +++ b/trainworld/app/src/i18n/context.json
 @@ -2210,6 +2210,8 @@
@@ -1504,7 +1560,7 @@ index 3c1f2e5..e282f94 100644
    "statusTag.demandFailed": "Small tag on the map's top row when the demand figures failed to load.",
    "statusTag.loadingData": "Small tag on the map's top row, beside a thin loading bar, while the game's data loads.",
    "statusTag.loadingDataDots": "Small tag on the map's top row while data for the place in view downloads.",
-@@ -3932,5 +3936,117 @@
+@@ -3932,5 +3936,120 @@
    "schedulePanel.removeTrain": "Button or action in Exact schedule mode to remove the selected train.",
    "schedulePanel.leaveExactAsk": "Confirmation prompt when switching away from Exact schedule mode.",
    "schedulePanel.dropTrainChanges": "Confirm button in the prompt when leaving Exact schedule mode.",
@@ -1621,7 +1677,10 @@ index 3c1f2e5..e282f94 100644
 +  "lineInspector.oneDir": "Choice in a rail line view's Direction row: the trains carry riders one way only, towards the last stop {to} (a station name).",
 +  "lineInspector.oneDirTip": "Hover on the one-way choice in a rail line view's Direction row. {from} and {to} are the first and last stops.",
 +  "lineInspector.oneDirReverse": "Button in a rail line view's Direction row, shown while the line runs one way: turns the way it carries riders round.",
-+  "lineInspector.oneDirReverseTip": "Hover on the Reverse button in a rail line view's Direction row. {to} is the first stop, which becomes the last."
++  "lineInspector.oneDirReverseTip": "Hover on the Reverse button in a rail line view's Direction row. {to} is the first stop, which becomes the last.",
++  "lineInspector.viaBoth": "Choice in a waypoint's direction list in a rail line view's stops, beside \"to {station}\" for each way: trains going either way pass the waypoint.",
++  "lineInspector.viaDir": "Name for screen readers of the list that picks which way a rail line's waypoint holds.",
++  "lineInspector.viaDirTip": "Hover on that list, in a waypoint's row while the stops are edited."
  }
 diff --git a/trainworld/app/src/i18n/messages/ca.json b/trainworld/app/src/i18n/messages/ca.json
 index a6b7248..b79a39a 100644
@@ -1662,7 +1721,7 @@ index 6a0427e..02f15e9 100644
    "moneyTab.trains": "Züge",
    "moneyTab.tramCarTip": "Ein Straßenbahnwagen kostet {price}. Betriebskosten: {rule}. Straßenbahnlinien nutzen nur diese.",
 diff --git a/trainworld/app/src/i18n/messages/en.json b/trainworld/app/src/i18n/messages/en.json
-index 5d7a756..9e9af85 100644
+index 5d7a756..769176a 100644
 --- a/trainworld/app/src/i18n/messages/en.json
 +++ b/trainworld/app/src/i18n/messages/en.json
 @@ -1480,7 +1480,7 @@
@@ -1718,7 +1777,7 @@ index 5d7a756..9e9af85 100644
    "statusTag.demandFailed": "Demand could not load",
    "statusTag.loadingData": "Loading data",
    "statusTag.loadingDataDots": "Loading data…",
-@@ -3932,5 +3940,117 @@
+@@ -3932,5 +3940,120 @@
    "changelog.area.community": "Community",
    "changelog.area.performance": "Performance",
    "changelog.area.other": "Other",
@@ -1835,7 +1894,10 @@ index 5d7a756..9e9af85 100644
 +  "lineInspector.oneDir": "{to} only",
 +  "lineInspector.oneDirTip": "Riders are carried from {from} to {to} only. The trains go back empty, stopping nowhere but the two ends and taking nobody, so the stops and platforms are chosen for the one way.",
 +  "lineInspector.oneDirReverse": "⇄ Reverse",
-+  "lineInspector.oneDirReverseTip": "Carry riders towards {to} instead (the stops taken in the other order)"
++  "lineInspector.oneDirReverseTip": "Carry riders towards {to} instead (the stops taken in the other order)",
++  "lineInspector.viaBoth": "Both ways",
++  "lineInspector.viaDir": "Waypoint's direction",
++  "lineInspector.viaDirTip": "The trains that pass this waypoint: those going one way, or both"
  }
 diff --git a/trainworld/app/src/i18n/messages/es.json b/trainworld/app/src/i18n/messages/es.json
 index 4886ef5..6d21f3a 100644
@@ -1895,7 +1957,7 @@ index 045d5c2..a2b54b2 100644
    "moneyTab.trains": "Kereta",
    "moneyTab.tramCarTip": "Satu gerbong trem seharga {price}. Biaya operasi {rule}. Lini trem hanya memakai gerbong ini.",
 diff --git a/trainworld/app/src/i18n/messages/ja.json b/trainworld/app/src/i18n/messages/ja.json
-index 5b35149..95020dc 100644
+index 5b35149..71dd1ed 100644
 --- a/trainworld/app/src/i18n/messages/ja.json
 +++ b/trainworld/app/src/i18n/messages/ja.json
 @@ -1456,7 +1456,7 @@
@@ -1951,7 +2013,7 @@ index 5b35149..95020dc 100644
    "statusTag.leftMinutes": "残り約{n}分",
    "statusTag.leftUnderMinute": "残り1分未満",
    "statusTag.leftUnknown": "残り時間はまだ不明",
-@@ -3932,5 +3940,117 @@
+@@ -3932,5 +3940,120 @@
    "changelog.area.community": "コミュニティ",
    "changelog.area.performance": "パフォーマンス",
    "changelog.area.other": "その他",
@@ -2068,7 +2130,10 @@ index 5b35149..95020dc 100644
 +  "lineInspector.oneDir": "{to}方面のみ",
 +  "lineInspector.oneDirTip": "{from}から{to}への向きだけ乗客を乗せます。帰りは回送で、両端以外の駅には停まらず、誰も乗せません。停車駅やホームは行きの向きだけで決まります。",
 +  "lineInspector.oneDirReverse": "⇄ 逆向き",
-+  "lineInspector.oneDirReverseTip": "{to}方面に乗客を乗せる向きに変えます（停車駅を逆順にします）"
++  "lineInspector.oneDirReverseTip": "{to}方面に乗客を乗せる向きに変えます（停車駅を逆順にします）",
++  "lineInspector.viaBoth": "両方向",
++  "lineInspector.viaDir": "経由点の向き",
++  "lineInspector.viaDirTip": "この経由点を通る列車の向きです。片方の向きだけにも、両方にもできます"
  }
 diff --git a/trainworld/app/src/i18n/messages/ko.json b/trainworld/app/src/i18n/messages/ko.json
 index 477f3fe..928b973 100644
@@ -2185,7 +2250,7 @@ index 4761477..468750d 100644
    "moneyTab.trains": "列車",
    "moneyTab.tramCarTip": "一節路面電車車廂要{price}。運行費用為{rule}。路面電車路線只用這種車廂。",
 diff --git a/trainworld/app/src/i18n/sources/ja.json b/trainworld/app/src/i18n/sources/ja.json
-index 773a770..62e6e25 100644
+index 773a770..48606e3 100644
 --- a/trainworld/app/src/i18n/sources/ja.json
 +++ b/trainworld/app/src/i18n/sources/ja.json
 @@ -1647,6 +1647,10 @@
@@ -2223,7 +2288,7 @@ index 773a770..62e6e25 100644
    "statusTag.leftMinutes": "About {n} min left",
    "statusTag.leftUnderMinute": "Less than a minute left",
    "statusTag.leftUnknown": "Time left not known yet",
-@@ -3932,5 +3938,115 @@
+@@ -3932,5 +3938,118 @@
    "changelog.area.community": "Community",
    "changelog.area.performance": "Performance",
    "changelog.area.other": "Other",
@@ -2338,7 +2403,10 @@ index 773a770..62e6e25 100644
 +  "lineInspector.oneDir": "{to} only",
 +  "lineInspector.oneDirTip": "Riders are carried from {from} to {to} only. The trains go back empty, stopping nowhere but the two ends and taking nobody, so the stops and platforms are chosen for the one way.",
 +  "lineInspector.oneDirReverse": "⇄ Reverse",
-+  "lineInspector.oneDirReverseTip": "Carry riders towards {to} instead (the stops taken in the other order)"
++  "lineInspector.oneDirReverseTip": "Carry riders towards {to} instead (the stops taken in the other order)",
++  "lineInspector.viaBoth": "Both ways",
++  "lineInspector.viaDir": "Waypoint's direction",
++  "lineInspector.viaDirTip": "The trains that pass this waypoint: those going one way, or both"
  }
 diff --git a/trainworld/app/src/main.ts b/trainworld/app/src/main.ts
 index d0065c1..ba19e62 100644
@@ -2504,6 +2572,28 @@ index 595ef58..1c23e13 100644
    setBasemapShade(map, ...shadeAs);
  }
  
+diff --git a/trainworld/app/src/map/buildSound.ts b/trainworld/app/src/map/buildSound.ts
+index ea93cc6..3437a97 100644
+--- a/trainworld/app/src/map/buildSound.ts
++++ b/trainworld/app/src/map/buildSound.ts
+@@ -64,7 +64,7 @@ function afterEditSound(op: EditOp, a: EditAnswer) {
+     case "finalizeLineCrossovers":
+       if (a.ok && (a.crossovers?.built ?? 0) > 0) playBuild("construct");
+       break;
+-    case "lineVia": case "dropVia": case "moveVia": {
++    case "lineVia": case "dropVia": case "viaDir": case "moveVia": {
+       const prev = viaBefore.get(op.line);
+       viaBefore.delete(op.line);
+       if (!a.ok) break;
+@@ -84,7 +84,7 @@ function afterEditSound(op: EditOp, a: EditAnswer) {
+ /** Plays the building sounds as the player's edits are sent. */
+ export function startBuildSounds() {
+   setBeforeEdit((i) => {
+-    if (i.op === "lineVia" || i.op === "dropVia" || i.op === "moveVia") {
++    if (i.op === "lineVia" || i.op === "dropVia" || i.op === "viaDir" || i.op === "moveVia") {
+       viaBefore.set(i.line, viasSig(world.peek()?.lineStats[String(i.line)]?.vias));
+     }
+     const k = soundOf(i);
 diff --git a/trainworld/app/src/map/curvedTerminus.test.ts b/trainworld/app/src/map/curvedTerminus.test.ts
 index 74e60f1..1a83eba 100644
 --- a/trainworld/app/src/map/curvedTerminus.test.ts
@@ -3224,10 +3314,18 @@ index 85829a0..ffb3a99 100644
  }
  
 diff --git a/trainworld/app/src/map/stopMarkers.ts b/trainworld/app/src/map/stopMarkers.ts
-index f69bf12..c31afd8 100644
+index f69bf12..ad8a90e 100644
 --- a/trainworld/app/src/map/stopMarkers.ts
 +++ b/trainworld/app/src/map/stopMarkers.ts
-@@ -211,6 +211,8 @@ export class StopMarkers {
+@@ -34,6 +34,7 @@ import { halfFill } from "./halfDot";
+ import { headingOnScreen } from "./stopHeading";
+ import { CHEV_PX_PER_UNIT, headingChevron } from "./trackTagRows";
+ import { slotLines } from "./trackStrokes";
++import { viaDirLabels, viaDirOf } from "../game/viaDir";
+ import { fractionAlong, pointAlong } from "./stationSnap";
+ import { editsSentCount } from "../game/pending";
+ import { gameStamp, queryClock, SKIPPED_QUERY } from "../workers/clockClient";
+@@ -211,6 +212,8 @@ export class StopMarkers {
    private oneStops = new Set<string>();
    /** T-7496: the stops only one direction's trains stop at (`LineStats.stopRuns`) */
    private oneRun = new Set<string>();
@@ -3236,7 +3334,7 @@ index f69bf12..c31afd8 100644
    private index = new Map<string, number>();
    private netSeen: unknown = null;
    private size = 0;
-@@ -376,6 +378,7 @@ export class StopMarkers {
+@@ -376,6 +379,7 @@ export class StopMarkers {
        this.oneWay = new Map(Object.entries(st?.oneWayAt ?? {}));
        this.oneStops = new Set(st?.oneStops ?? []);
        this.oneRun = new Set(Object.keys(st?.stopRuns ?? {}));
@@ -3244,7 +3342,21 @@ index f69bf12..c31afd8 100644
        this.vias = st?.vias ?? [];
        this.linesByNum = new Map(w.save.lines.map((l) => [l.num, l]));
        this.box.style.setProperty("--c", this.colour);
-@@ -1198,8 +1201,8 @@ export class StopMarkers {
+@@ -975,6 +979,13 @@ export class StopMarkers {
+     for (const m of this.viaMarks.splice(this.vias.length)) m.el.remove();
+   }
+ 
++  /** MOD (waypoint directions): the way waypoint `v` holds, first in its tag */
++  private viaWay(v: LineVia): string[] {
++    const l = this.line, st = l && world.peek()?.lineStats[l.id];
++    const labels = st ? viaDirLabels(l.stops, st, (s) => this.names.get(s) ?? "") : null;
++    return labels ? [labels[viaDirOf(v, this.vias)]] : [];
++  }
++
+   /** T-4929: the waypoint whose dot is under a map point (CSS px), or null */
+   viaAt(px: number, py: number, slop = 3): { via: LineVia; k: number } | null {
+     let best: { via: LineVia; k: number } | null = null, bestD = Infinity;
+@@ -1198,8 +1209,8 @@ export class StopMarkers {
      const ends = this.line?.stops ?? [];
      const passedEnd = this.oneWay.has(id) && (id === ends[0] || id === ends[ends.length - 1]);
      const canOne = !this.exact && !this.closedLine() && ends.length >= 3 && !passedEnd;
@@ -3255,6 +3367,15 @@ index f69bf12..c31afd8 100644
      const hv = this.line ? hoverTier(this.line.num, Number(id)) : null;
      const tier = hv ? (TIER_NAMES[hv.tier] ?? "cut") : this.tierOf(id);
      const loop = this.loopHint(id);
+@@ -1300,7 +1311,7 @@ export class StopMarkers {
+     this.map.getCanvas().style.cursor = via ? "grab" : id ? "pointer" : "crosshair";
+     if (id === null) {
+       if (this.reasonFor !== null) return true;
+-      if (via) { this.showTag([t("stopMarkers.removeWaypoint"), t("ferryDraw.dragMove")], px, py); return true; }
++      if (via) { this.showTag([...this.viaWay(via), t("stopMarkers.removeWaypoint"), t("ferryDraw.dragMove")], px, py); return true; }
+       if (spot && this.line) {
+         this.showTag([t("ferryDraw.addWay")], px, py);
+         return rowAdd ? true : hoverVia(this.line.num, spot);
 diff --git a/trainworld/app/src/map/terminalBays.ts b/trainworld/app/src/map/terminalBays.ts
 index 8ba0fa6..07fa33b 100644
 --- a/trainworld/app/src/map/terminalBays.ts
@@ -4010,8 +4131,88 @@ index 8313fed..07245e7 100644
    sources: { dayKind: number; detail: CrowdingDetail }[],
    run: number,
    stretch: number,
+diff --git a/trainworld/app/src/ui/inspector/ExactStops.tsx b/trainworld/app/src/ui/inspector/ExactStops.tsx
+index fb04096..bda140b 100644
+--- a/trainworld/app/src/ui/inspector/ExactStops.tsx
++++ b/trainworld/app/src/ui/inspector/ExactStops.tsx
+@@ -7,6 +7,7 @@ import { t as tr, tNumber } from "../../i18n";
+ import { complexOf } from "../../game/complexView";
+ import { shown as pendingShown } from "../../game/pending";
+ import type { LineVia } from "../../game/types";
++import { viaDirOf, viaTwin, type ViaDir } from "../../game/viaDir";
+ import { stopRowAdd, selection, loopTap, viaTap, type RailAddPosition } from "../../game/ui";
+ import { setListHot } from "../../map/hovered";
+ import type { EditOp } from "../../workers/protocol";
+@@ -61,14 +62,24 @@ export function RowAddingLine({ text }: { text: string }) {
+   return <li class="adding"><span class="grow"><span class="stop-name">+ {text}</span></span></li>;
+ }
+ 
+-function WaypointRow({ via, inArc, drop, children }: {
+-  via: LineVia; inArc: boolean; drop?: (index: number) => void; children: ComponentChildren;
++/** MOD (waypoint directions): a line's ways by name (`viaDirLabels`) and the edit that sets a waypoint's */
++export type ViaDirs = { labels: [string, string, string]; set: (index: number, dir: ViaDir) => void };
++
++function WaypointRow({ via, dir, dirs, inArc, drop, children }: {
++  via: LineVia; dir: ViaDir; dirs?: ViaDirs | null; inArc: boolean; drop?: (index: number) => void; children: ComponentChildren;
+ }) {
+   return (
+     <li class="via">
+       {inArc && <i class="arc mid" aria-hidden="true" />}
+       <span class="grow">
+         <span class="stop-name" onClick={() => { selection.value = { kind: "track", edge: via.edge }; }}>{tr("lineInspector.waypoint")}</span>
++        {dirs && !drop && <span class="via-dir">{dirs.labels[dir]}</span>}
++        {dirs && drop && (
++          <select class="via-dir" aria-label={tr("lineInspector.viaDir")} data-tip={tr("lineInspector.viaDirTip")} value={String(dir)}
++            onChange={(e) => { const to = Number(e.currentTarget.value) as ViaDir; e.currentTarget.value = String(dir); if (to !== dir) dirs.set(via.index, to); }}>
++            {dirs.labels.map((label, k) => <option value={String(k)}>{label}</option>)}
++          </select>
++        )}
+       </span>
+       {children}
+       {drop && <RowRemoveButton onClick={() => drop(via.index)} />}
+@@ -92,16 +103,18 @@ export function useRailRows(line: number, stops: number, vias: LineVia[] | undef
+       hint: editing && kind && <RowAddingLine text={tr(kind === "waypoint" ? "exactStops.addWaypointHint" : "exactStops.addStopHint")} />,
+     };
+   };
+-  const waypointRows = (run: number, gap: number, reverse: boolean, inArc: boolean, drop?: (index: number) => void) => {
++  const waypointRows = (run: number, gap: number, reverse: boolean, inArc: boolean, drop?: (index: number) => void, dirs?: ViaDirs | null, twinsIn = -1) => {
+     if (!vias?.length) return [];
+     const held = vias.filter((v) => v.run === run && v.gap === gap);
+     if (reverse) held.reverse();
+     return held.map((v, i) => {
++      // MOD (waypoint directions): one of both ways is one row where both of its waypoints fall between the same two stops
++      if (twinsIn >= 0 && viaTwin(v, vias)?.gap === twinsIn) return null;
+       // Station rows use nonnegative indices. The slot always counts from the start of this run's hop.
+       const add = controls(-1 - v.index, { via: v, insert: reverse ? held.length - i - 1 : i + 1 });
+       return (
+         <>
+-          <WaypointRow via={v} inArc={inArc} drop={editing ? drop : undefined}>{add.buttons}</WaypointRow>
++          <WaypointRow via={v} dir={viaDirOf(v, vias)} dirs={dirs} inArc={inArc} drop={editing ? drop : undefined}>{add.buttons}</WaypointRow>
+           {add.hint}
+         </>
+       );
+@@ -110,8 +123,8 @@ export function useRailRows(line: number, stops: number, vias: LineVia[] | undef
+   return { controls, waypointRows };
+ }
+ 
+-export function ExactStops({ line, lineNum, visits, flip = false, colour, name, editing, vias, onDropVia, onDropStop }: {
+-  line: string; lineNum: number; visits: number[]; flip?: boolean; colour: string; name: ReadonlyMap<string, string>; editing: boolean; vias?: LineVia[]; onDropVia?: (index: number) => void; onDropStop?: (run: number, index: number) => void;
++export function ExactStops({ line, lineNum, visits, flip = false, colour, name, editing, vias, dirs, onDropVia, onDropStop }: {
++  line: string; lineNum: number; visits: number[]; flip?: boolean; colour: string; name: ReadonlyMap<string, string>; editing: boolean; vias?: LineVia[]; dirs?: ViaDirs | null; onDropVia?: (index: number) => void; onDropStop?: (run: number, index: number) => void;
+ }) {
+   const rows = exactRows(visits, flip);
+   const { controls, waypointRows } = useRailRows(lineNum, rows.length, vias, editing);
+@@ -144,7 +157,7 @@ export function ExactStops({ line, lineNum, visits, flip = false, colour, name,
+               )}
+             </li>
+             {add.hint}
+-            {waypointRows(afterRun, afterHop, false, false, onDropVia)}
++            {waypointRows(afterRun, afterHop, false, false, onDropVia, dirs)}
+           </>
+         );
+       })}
 diff --git a/trainworld/app/src/ui/inspector/LineInspector.tsx b/trainworld/app/src/ui/inspector/LineInspector.tsx
-index 011e1d9..425cded 100644
+index 011e1d9..8ef6f67 100644
 --- a/trainworld/app/src/ui/inspector/LineInspector.tsx
 +++ b/trainworld/app/src/ui/inspector/LineInspector.tsx
 @@ -1,5 +1,7 @@
@@ -4022,7 +4223,13 @@ index 011e1d9..425cded 100644
  import { LineSub } from "./ConstructButton";
  import type { ComponentChildren } from "preact";
  import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-@@ -40,6 +42,7 @@ import { RelatedStops, useTightTimes } from "./RelatedStops";
+@@ -35,11 +37,13 @@ import { live } from "../../map/live";
+ import { setListHot } from "../../map/hovered";
+ import { Alert, Chip, Icon, Row, Segmented, shakeEl, Stepper, SwapLabel } from "../widgets";
+ import { PurposeSplit } from "./PurposeSplit";
++import { viaDirLabels, type ViaDir } from "../../game/viaDir";
+ import { DotHit, oneWayClass, oneWaySide, oneWayTip, SplitStopDot, stopMarkClass } from "./stopOnly";
+ import { RelatedStops, useTightTimes } from "./RelatedStops";
  import { RenameStops } from "./RenameStops";
  import { ROUND_MAX, TALL_MAX } from "../../game/relatedLayout";
  import { BusInspector } from "./BusInspector";
@@ -4030,7 +4237,7 @@ index 011e1d9..425cded 100644
  import { locateStation } from "../locate";
  import { demandView } from "../../game/demand";
  import { useClockQuery } from "../useClockQuery";
-@@ -507,6 +510,9 @@ function TrainType({ l, st, lev }: { l: LineInput; st: LineStats; lev: number })
+@@ -507,6 +511,9 @@ function TrainType({ l, st, lev }: { l: LineInput; st: LineStats; lev: number })
          </li>
        )}
        {l.stops.length >= 2 && <AverageSpeed st={st} lev={lev} />}
@@ -4040,7 +4247,34 @@ index 011e1d9..425cded 100644
      </ul>
    );
  }
-@@ -913,6 +919,10 @@ function RailLineInspector({ id }: { id: string }) {
+@@ -766,12 +773,15 @@ function RailLineInspector({ id }: { id: string }) {
+   // T-1391: a loop shows each station once, its bar going on past both ends; while its stops are
+   // edited the last row stays, holding the button that opens the loop
+   const loopOnce = !!st.loop && !editingStops && nStops > 2;
++  // MOD (waypoint directions)
++  const viaLabels = viaDirLabels(l.stops, st, (s) => name.get(s) ?? "");
++  const viaDirs = viaLabels && { labels: viaLabels, set: (index: number, dir: ViaDir) => void stopEdit({ op: "viaDir", line: l.num, index, dir }) };
+   // T-646, T-4984: after stop `i`, the line's waypoints in this hop (always) and, while stops are edited, the stations
+   // the line passes before the next
+   const afterStop = (i: number, inArc = false) => {
+     const drop = (index: number) => void stopEdit({ op: "dropVia", line: l.num, index });
+-    const forward = waypointRows(0, i, flip, inArc, drop);
+-    const back = i + 1 < nStops ? waypointRows(1, nStops - 2 - i, !flip, inArc, drop) : [];
++    const forward = waypointRows(0, i, flip, inArc, drop, viaDirs);
++    const back = i + 1 < nStops ? waypointRows(1, nStops - 2 - i, !flip, inArc, drop, viaDirs, i).filter(Boolean) : [];
+     const viaRows = flip ? back.concat(forward) : forward.concat(back);
+     // T-3007: a station a side line stops at counts too, though it also has its own row in related lines
+     const here = editingStops ? passed.filter((p) => p.gap === i) : [];
+@@ -840,7 +850,7 @@ function RailLineInspector({ id }: { id: string }) {
+         <RenameStops colour={shown} onClose={() => setRenaming(false)}
+           order={(turned ? turned.rows.map((row) => row.i) : flip ? l.stops.map((_, k) => nStops - 1 - k) : l.stops.map((_, i) => i)).map((i) => l.stops[i])} />
+       ) : exact ? (
+-        <ExactStops line={l.id} lineNum={l.num} visits={exact} flip={exactFlip} colour={shown} name={name} editing={editingStops} vias={st.vias}
++        <ExactStops line={l.id} lineNum={l.num} visits={exact} flip={exactFlip} colour={shown} name={name} editing={editingStops} vias={st.vias} dirs={viaDirs}
+           onDropVia={(index) => void stopEdit({ op: "dropVia", line: l.num, index })}
+           onDropStop={(run, index) => void stopEdit({ op: "dropExactStop", line: l.num, run, index })} />
+       ) : related ? (
+@@ -913,6 +923,10 @@ function RailLineInspector({ id }: { id: string }) {
        )}
  
        {st.status === "running" && <div class="line-day"><PastDay l={l} st={st} periods={periods} kind={kind} extra={<PurposeSplit scope={[{ line: l.id }]} unit={tr("lineInspector.ridersUnit")} />} /></div>}
@@ -4932,6 +5166,20 @@ index 0000000..7d06d5d
 +  if (days & 0x80) parts.push(names[7]);
 +  return parts.join("・");
 +}
+diff --git a/trainworld/app/src/ui/style-inspector.css b/trainworld/app/src/ui/style-inspector.css
+index a68fefd..bc52979 100644
+--- a/trainworld/app/src/ui/style-inspector.css
++++ b/trainworld/app/src/ui/style-inspector.css
+@@ -315,6 +315,9 @@ rect.now { fill-opacity: .45; }
+ .stops li.via { color: var(--muted); }
+ .stops li.via::after { width: 6px; height: 6px; background: var(--c); border: 1.5px solid var(--bg); box-shadow: 0 0 0 1px var(--net-ink); }
+ .stops li.via .stop-name { cursor: pointer; }
++/* MOD (waypoint directions): the way a waypoint holds, chosen while the stops are edited */
++.stops li.via .via-dir { margin-inline-start: 6px; font-size: 11px; min-width: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.stops li.via select.via-dir { flex: 0 1 auto; padding: 1px 2px; border: 1px solid var(--rule); }
+ .stops li.adding { color: var(--muted); }
+ .stops li.guess-out { display: none; }
+ .stops li.adding::after { opacity: 0.45; }
 diff --git a/trainworld/app/src/ui/style-main.css b/trainworld/app/src/ui/style-main.css
 index b44b92b..4a215a3 100644
 --- a/trainworld/app/src/ui/style-main.css
@@ -5153,7 +5401,7 @@ index 4167dca..410e3d9 100644
        turnaroundS: li[i + LINE_COL.turn], cars: vehicleCarCapacity({ bus: ferry ? { ferry: { boat } } : bus ? { size: a.bus_size(id) as BusSize } : undefined, cars: li[i + LINE_COL.carsFit] }),
        ...(bus ? { catches: bus } : {}),
 diff --git a/trainworld/app/src/workers/clockEdits.ts b/trainworld/app/src/workers/clockEdits.ts
-index 6c035af..45a6f06 100644
+index 6c035af..230f9b8 100644
 --- a/trainworld/app/src/workers/clockEdits.ts
 +++ b/trainworld/app/src/workers/clockEdits.ts
 @@ -16,7 +16,8 @@ import { MAX_TRACKS, type CrossoverFinalize, type EditOp, type PaidFor, type PiI
@@ -5187,7 +5435,16 @@ index 6c035af..45a6f06 100644
      }
      case "ferryRoute": {
        const ports = addPorts(a, op.ports);
-@@ -598,10 +604,20 @@ function applyInner(op: EditOp): Applied {
+@@ -523,6 +529,8 @@ function applyInner(op: EditOp): Applied {
+     }
+     case "dropVia":
+       return refusedAs(a.drop_line_via(op.line, op.index), viaWhy);
++    case "viaDir":
++      return refusedAs(a.set_line_via_dir(op.line, op.index, op.dir), viaWhy);
+     case "moveVia":
+       return refusedAs(a.move_line_via(op.line, op.index, op.edge, op.slot, op.at), viaWhy);
+     case "turnEnd":
+@@ -598,10 +606,20 @@ function applyInner(op: EditOp): Applied {
        return { r: a.set_line_one_way(op.line, op.oneWay) };
      case "lineLimit":
        return { r: a.set_line_limit(op.line, op.kmh) };
@@ -5409,6 +5666,19 @@ index 43650b2..42d0e61 100644
    };
  }
  
+diff --git a/trainworld/app/src/workers/clockWord.ts b/trainworld/app/src/workers/clockWord.ts
+index 0bffca5..2b825cd 100644
+--- a/trainworld/app/src/workers/clockWord.ts
++++ b/trainworld/app/src/workers/clockWord.ts
+@@ -25,7 +25,7 @@ const KINDS = (): Kind[] => (kinds ??= [
+ ]);
+ 
+ /** T-4114: the ops that can change which edges a line's strokes draw */
+-const LINE_PATH_OPS = new Set<EditOp["op"]>(["toggleStop", "toggleStops", "oneWayStop", "lineVia", "dropVia", "moveVia", "platformStop", "dropExactStop", "addExactStopAfter", "setStops", "dropStop", "endLineAt", "stopPassed", "turnEnd", "openLoop", "dropCrossover", "removeLine"]);
++const LINE_PATH_OPS = new Set<EditOp["op"]>(["toggleStop", "toggleStops", "oneWayStop", "lineVia", "dropVia", "viaDir", "moveVia", "platformStop", "dropExactStop", "addExactStopAfter", "setStops", "dropStop", "endLineAt", "stopPassed", "turnEnd", "openLoop", "dropCrossover", "removeLine"]);
+ 
+ /** the edges a rail line's strokes draw: its plan's path and its return run's */
+ export function lineEdges(api: TrackApi, line: number): Uint32Array {
 diff --git a/trainworld/app/src/workers/cloud.ts b/trainworld/app/src/workers/cloud.ts
 index 5a90a3e..d2d3412 100644
 --- a/trainworld/app/src/workers/cloud.ts
@@ -6777,7 +7047,7 @@ index 00c9633..af7929d 100644
          come = comeMax(heldSum(f, o.map((v) => v.subarray(0, N))), heldSum(r, o.map((v) => v.subarray(N, 2 * N))));
        }
 diff --git a/trainworld/app/src/workers/editTraits.ts b/trainworld/app/src/workers/editTraits.ts
-index 5050ffd..a6a4e77 100644
+index 5050ffd..1ad3a89 100644
 --- a/trainworld/app/src/workers/editTraits.ts
 +++ b/trainworld/app/src/workers/editTraits.ts
 @@ -86,6 +86,8 @@ export const TRAITS: Record<OpName, Traits> = {
@@ -6789,7 +7059,15 @@ index 5050ffd..a6a4e77 100644
    connectBusStop: {},
    disconnectBusStop: {},
    renameComplex: NAME,
-@@ -161,6 +163,8 @@ export const TRAITS: Record<OpName, Traits> = {
+@@ -124,6 +126,7 @@ export const TRAITS: Record<OpName, Traits> = {
+   oneWayStop: LINE_STOPS,
+   lineVia: LINE_STOPS,
+   dropVia: LINE_STOPS,
++  viaDir: LINE_STOPS,
+   moveVia: TRAINS,
+   platformStop: LINE_STOPS,
+   toggleStop: STOP,
+@@ -161,6 +164,8 @@ export const TRAITS: Record<OpName, Traits> = {
    removeDailyTrain: { ...SERVICE, ...TRAINS },
    moveDailyTrain: { ...SERVICE, ...TRAINS },
    setDailyWeekendSame: { ...SERVICE, ...TRAINS },
@@ -6798,7 +7076,7 @@ index 5050ffd..a6a4e77 100644
    lineLook: { nameOnly: "when", rowsFirst: true, demand: "neutral" },
    removeLine: { demand: "wide" },
    lineCars: { ...LINE_ROWS, ...TRAINS },
-@@ -168,6 +172,13 @@ export const TRAITS: Record<OpName, Traits> = {
+@@ -168,6 +173,13 @@ export const TRAITS: Record<OpName, Traits> = {
    lineOneWay: LINE_ROWS,
    lineLimit: LINE_ROWS,
    lineFareDist: { ...LINE_ROWS, snapshot: true, demand: "wide" },
@@ -7225,7 +7503,7 @@ index e0bc8dc..92dc736 100644
    brt?: boolean;
    /** T-2926: a line on tram track (`DemandApi.set_tram_lines`) */
 diff --git a/trainworld/app/src/workers/protocolEdits.ts b/trainworld/app/src/workers/protocolEdits.ts
-index 95ed00b..3616162 100644
+index 95ed00b..ed2f4b6 100644
 --- a/trainworld/app/src/workers/protocolEdits.ts
 +++ b/trainworld/app/src/workers/protocolEdits.ts
 @@ -151,6 +151,7 @@ export type EditOp =
@@ -7260,7 +7538,17 @@ index 95ed00b..3616162 100644
    /** T-1791, the group view's stop edits, all keeping the line's path: stop `index` out (an end's removal cuts the path back), the line ended at stop `index` (the stops past it toward the nearer end go), a station the line passes made a stop; refused with "LinePath" */
    | { op: "dropStop"; line: number; index: number }
    | { op: "endLineAt"; line: number; index: number }
-@@ -316,6 +320,14 @@ export type EditOp =
+@@ -254,6 +258,9 @@ export type EditOp =
+    * waypoint at `index` among the line's (`line_vias`) taken out; `moveVia`: moved as one edit */
+   | { op: "lineVia"; insert?: number; line: number; edge: number; slot: number; at: number; run?: number; after?: number; from?: number; to?: number }
+   | { op: "dropVia"; line: number; index: number }
++  /** MOD (waypoint directions): the waypoint holds on the way out (0), the way back (1) or both (2)
++   * (`TrackApi::set_line_via_dir`) */
++  | { op: "viaDir"; line: number; index: number; dir: 0 | 1 | 2 }
+   | { op: "moveVia"; line: number; index: number; edge: number; slot: number; at: number }
+   /** T-3021: the line's end turned round the loop past `station`, the stop before the branch, run one way (`TrackApi::turn_end`); `openLoop` makes a loop line open again: a circle less its closing stop, a turned line less its way back (`open_loop`). An offered turn is refused only for one-way track the wrong way. */
+   | { op: "turnEnd"; line: number; station: NodeId }
+@@ -316,6 +323,14 @@ export type EditOp =
    | { op: "lineLimit"; line: number; kmh: number }
    /** T-3758: a line (any kind) pays the distance fare where the game has fare zones, or zone fares */
    | { op: "lineFareDist"; line: number; dist: boolean }
@@ -7275,7 +7563,7 @@ index 95ed00b..3616162 100644
    /** T-1791, T-3423: put lines and groups straight in a group (0 for none); "new" makes one inside `parent` (0: at the top), and
     * `groupName` names one ("" for its oldest line's name); one undoable edit, no service change */
    | { op: "groupMembers"; lines: number[]; groups: number[]; group: number | "new"; parent: number }
-@@ -335,7 +347,7 @@ export type EditOp =
+@@ -335,7 +350,7 @@ export type EditOp =
    /** T-1626: the fare multiplier on high-speed lines */
    | { op: "fareHsr"; mul: number }
    /** T-2194: the fare multiplier on ferry lines; T-3892: of one boat size (game/fareCurve.ts `Boat`), Medium if none */
@@ -7284,7 +7572,7 @@ index 95ed00b..3616162 100644
    /** T-3028: the fare multiplier on bus lines; T-3915: on BRT lines with `brt` */
    | { op: "fareBus"; mul: number; brt?: true }
    /** T-3567: line `line`'s own fare multiplier, 0 to 3 (1: none); refused for a line that is gone */
-@@ -562,6 +574,8 @@ export type ToClock =
+@@ -562,6 +577,8 @@ export type ToClock =
    /** T-3420: the line ids the player hid on the map; outside the undo history */
    | { kind: "hideLines"; lines: string[] }
    | { kind: "saveSlot"; action: "refresh" | "save" | "create" | "open" | "rename" | "delete"; key?: string; name?: string }
@@ -7293,7 +7581,7 @@ index 95ed00b..3616162 100644
    /** inspector queries (T-031), answered with "answer": a junction's moves
     * (`TrackApi.junction_info`), where a line waits at a demand level (`line_delays`), a blueprint
     * stretch's PIs with their curves (`edge_pis`, T-064), a flyover's price (`[US$M]`, T-080), or
-@@ -604,7 +618,7 @@ export type ToClock =
+@@ -604,7 +621,7 @@ export type ToClock =
          | { what: "lineProfile"; line: number }
          | { what: "lineRelated"; line: number }
          | { what: "lineTrips"; line: number; t0: number; t1: number }
@@ -13812,6 +14100,414 @@ index 895239a..a5389a3 100644
      }
  
      #[cfg(test)]
+diff --git a/trainworld/sim/src/track/wasm/vias.rs b/trainworld/sim/src/track/wasm/vias.rs
+index ef69895..4bbb677 100644
+--- a/trainworld/sim/src/track/wasm/vias.rs
++++ b/trainworld/sim/src/track/wasm/vias.rs
+@@ -40,83 +40,134 @@ impl TrackApi {
+         self.put_line_via(id, Some(k), None, None, edge, slot, at)
+     }
+ 
++    /// MOD (waypoint directions): which way line `id`'s waypoint `k` holds: `dir` 0 its way out (the stops' order), 1 its
++    /// way back, 2 both, a waypoint of each run at the same place (`via_twin`). The other way goes on the same track or
++    /// the one beside it (`other_way`). One undoable edit, free; refused
++    /// where no route passes it that way, and for a line of one run (a one-way loop).
++    pub fn set_line_via_dir(&mut self, id: u32, k: u32, dir: u32) -> u32 {
++        let Some(mut d) = self.w.net.line_data(id) else { return self.refuse(Issue::NoSuchLine { line: id }) };
++        let k = k as usize;
++        if k >= d.vias.len() || dir > 2 || d.bus.is_some() || d.ferry.is_some() || crate::track::net::line_runs_once(&d) {
++            return self.refuse(Issue::LinePath { line: id });
++        }
++        let (v, twin) = (d.vias[k], via_twin(&d.vias, k));
++        let want = |r: u8| dir == 2 || dir == r as u32;
++        let had = |r: u8| v.run == r || twin.is_some();
++        if want(0) == had(0) && want(1) == had(1) {
++            self.money_short = None;
++            self.issues.clear();
++            return 0;
++        }
++        if let Some(t) = twin {
++            // both ways to one: the other way's goes
++            d.vias.remove(if want(v.run) { t } else { k });
++            return self.drop_vias(id, d);
++        }
++        if dir != 2 {
++            d.vias.remove(k);
++        }
++        let from = self.w.net.edit_from(id);
++        let slot = other_way(&self.w.net, id, &d, v, &from);
++        self.put_vias(id, d, slot, from)
++    }
++
+     fn put_line_via(&mut self, id: u32, replace: Option<u32>, after: Option<(u8, u32, Option<(u32, u32)>)>, insert: Option<u32>, edge: u32, slot: u32, at: f64) -> u32 {
+         if !at.is_finite() {
+             return self.refuse(Issue::LinePath { line: id });
+         }
+-        let from = self.w.net.edit_from(id);
+-        let found = {
+-            let net = &self.w.net;
+-            let d = net.line_data(id);
+-            let rail = d.as_ref().is_some_and(|d| d.bus.is_none() && d.ferry.is_none() && d.stops.len() >= 2);
+-            let key = net.edge_ok(edge).then(|| net.edge_recs[edge as usize].recs().get(slot as usize).map(|r| r.key)).flatten();
+-            match (d, key) {
+-                (None, _) => Err((Issue::NoSuchLine { line: id }, None)),
+-                (Some(_), _) if !rail => Err((Issue::LinePath { line: id }, None)),
+-                (_, None) => Err((Issue::NoSuchEdge { edge }, None)),
+-                (Some(mut d), Some(key)) => {
+-                    let mut prefer = None;
+-                    if let Some(k) = replace {
+-                        if k as usize >= d.vias.len() {
+-                            return self.refuse(Issue::LinePath { line: id });
+-                        }
+-                        let old = d.vias.remove(k as usize);
+-                        prefer = Some((old.run, old.hop_idx));
+-                    }
+-                    // (on the save's decimetre grid, so a load gives back the waypoint placed)
+-                    let len = net.edge_len[edge as usize];
+-                    let s = ((at.clamp(0.0, 1.0) * len * 10.0).round().min((len * 10.0).floor()) / 10.0) as f32;
+-                    let v = Via { piece: edge, key, s, hop: (0, 0), hop_idx: 0, run: 0 };
+-                    match via_slot(net, id, &d, v, after, prefer, insert, &from) {
+-                        Some(ViaSlot::OnTrack(vias, runs, placed)) => Ok((d, vias, runs, placed)),
+-                        Some(ViaSlot::Proposed(vias, placed)) => {
+-                            d.vias = vias;
+-                            Err((Issue::LinePath { line: id }, Some((d, placed))))
+-                        }
+-                        None => Err((Issue::LinePath { line: id }, None)),
+-                    }
+-                }
+-            }
++        let net = &self.w.net;
++        let Some(mut d) = net.line_data(id) else { return self.refuse(Issue::NoSuchLine { line: id }) };
++        if d.bus.is_some() || d.ferry.is_some() || d.stops.len() < 2 {
++            return self.refuse(Issue::LinePath { line: id });
++        }
++        let Some(key) = net.edge_ok(edge).then(|| net.edge_recs[edge as usize].recs().get(slot as usize).map(|r| r.key)).flatten() else {
++            return self.refuse(Issue::NoSuchEdge { edge });
+         };
+-        match found {
+-            Ok((mut d, vias, runs, placed)) => {
+-                let via_xy = self.w.net.via_xy(&placed);
++        // (on the save's decimetre grid, so a load gives back the waypoint placed)
++        let len = net.edge_len[edge as usize];
++        let s = ((at.clamp(0.0, 1.0) * len * 10.0).round().min((len * 10.0).floor()) / 10.0) as f32;
++        let v = Via { piece: edge, key, s, hop: (0, 0), hop_idx: 0, run: 0 };
++        let (mut prefer, mut keeps, mut both) = (None, None, false);
++        if let Some(k) = replace.map(|k| k as usize) {
++            if k >= d.vias.len() {
++                return self.refuse(Issue::LinePath { line: id });
++            }
++            // MOD (waypoint directions): one moved keeps its way where its trains can pass the new place, and one of both
++            // ways moves both
++            let twin = via_twin(&d.vias, k);
++            let old = d.vias[k];
++            prefer = Some((old.run, old.hop_idx));
++            (keeps, both) = ((!crate::track::net::line_runs_once(&d)).then_some(old.run), twin.is_some());
++            let mut i = 0;
++            d.vias.retain(|_| { i += 1; i - 1 != k && Some(i - 1) != twin });
++        }
++        let from = net.edit_from(id);
++        let mut slot = via_slot(net, id, &d, v, after, prefer, insert, None, true, &from);
++        if let Some(ViaSlot::OnTrack(_, _, placed, _)) = &slot {
++            let placed = *placed;
++            if keeps.is_some_and(|r| r != placed.run) && !both {
++                slot = other_way(net, id, &d, placed, &from).or(slot);
++            }
++        }
++        if both {
++            slot = slot.and_then(|s| {
++                let (vias, placed) = match s { ViaSlot::OnTrack(vias, _, placed, _) | ViaSlot::Proposed(vias, placed) => (vias, placed) };
+                 d.vias = vias;
+-                d.back = CycleInput::apply_runs(&self.w.net, id, &mut d, runs);
+-                let d_backup = d.clone();
+-                let r = self.run_line_turnbacks(id, d);
+-                if r == 0 {
+-                    return 0;
+-                }
+-                if self.issues.iter().any(|i| matches!(i, Issue::OneTrackStop { .. } | Issue::NoWayBack { .. } | Issue::NoLapBack { .. })) {
+-                    let outcome = self.plan_crossovers_for_edit(crossovers::PendingLineEdit::Via { id, data: d_backup, via: placed, xy: via_xy }, from);
+-                    if let Some(code) = self.finish_placer(id, outcome) {
+-                        return code;
+-                    }
+-                }
+-                r
++                other_way(net, id, &d, placed, &from)
++            });
++        }
++        self.put_vias(id, d, slot, from)
++    }
++
++    /// Line `id` as `d` with the waypoints of `slot` as one edit; refused with none.
++    fn put_vias(&mut self, id: u32, mut d: LineData, slot: Option<ViaSlot>, from: EditFrom) -> u32 {
++        let Some(slot) = slot else { return self.refuse(Issue::LinePath { line: id }) };
++        let (vias, placed, runs) = match slot {
++            ViaSlot::OnTrack(vias, runs, placed, _) => (vias, placed, Some(runs)),
++            ViaSlot::Proposed(vias, placed) => (vias, placed, None),
++        };
++        d.vias = vias;
++        let via_xy = self.w.net.via_xy(&placed);
++        if let Some(runs) = runs {
++            d.back = CycleInput::apply_runs(&self.w.net, id, &mut d, runs);
++            let d_backup = d.clone();
++            let r = self.run_line_turnbacks(id, d);
++            if r == 0 {
++                return 0;
+             }
+-            Err((issue, relaxed)) => {
+-                if let Some((cand, via)) = relaxed {
+-                    let via_xy = self.w.net.via_xy(&via);
+-                    let outcome = self.plan_crossovers_for_edit(crossovers::PendingLineEdit::Via { id, data: cand, via, xy: via_xy }, from);
+-                    if let Some(code) = self.finish_placer(id, outcome) {
+-                        return code;
+-                    }
++            if self.issues.iter().any(|i| matches!(i, Issue::OneTrackStop { .. } | Issue::NoWayBack { .. } | Issue::NoLapBack { .. })) {
++                let outcome = self.plan_crossovers_for_edit(crossovers::PendingLineEdit::Via { id, data: d_backup, via: placed, xy: via_xy }, from);
++                if let Some(code) = self.finish_placer(id, outcome) {
++                    return code;
+                 }
+-                self.refuse(issue)
+             }
++            return r;
++        }
++        let outcome = self.plan_crossovers_for_edit(crossovers::PendingLineEdit::Via { id, data: d, via: placed, xy: via_xy }, from);
++        if let Some(code) = self.finish_placer(id, outcome) {
++            return code;
+         }
++        self.refuse(Issue::LinePath { line: id })
+     }
+ 
+     /// T-4929: line `id`'s waypoint `k` (its place in `line_vias`) taken out, and the line routed again through its
+-    /// stops and the waypoints left (where that finds no route its path stays). One undoable edit.
++    /// stops and the waypoints left (where that finds no route its path stays). One undoable edit. MOD (waypoint
++    /// directions): one of both ways goes both ways (`via_twin`).
+     pub fn drop_line_via(&mut self, id: u32, k: u32) -> u32 {
+         let Some(mut d) = self.w.net.line_data(id) else { return self.refuse(Issue::NoSuchLine { line: id }) };
+         if k as usize >= d.vias.len() {
+             return self.refuse(Issue::LinePath { line: id });
+         }
++        let twin = via_twin(&d.vias, k as usize);
+         d.vias.remove(k as usize);
++        if let Some(t) = twin {
++            d.vias.remove(if t > k as usize { t - 1 } else { t });
++        }
++        self.drop_vias(id, d)
++    }
++
++    /// Line `id` as `d`, waypoints taken out of it, routed again through its stops and the waypoints left.
++    fn drop_vias(&mut self, id: u32, mut d: LineData) -> u32 {
+         let from = self.w.net.edit_from(id);
+         if let Some(cy) = route_via_cand(&self.w.net, id, &d, false, f64::INFINITY, from.see(&self.w.net, &d))
+             .filter(|cy|!cy.runs[0].is_empty() && (closed(&d.stops) || (!cy.runs[1].is_empty() && self.w.net.runs_gap(false, [&cy.runs[0], &cy.runs[1]]).is_none())))
+@@ -158,6 +209,47 @@ impl TrackApi {
+     }
+ }
+ 
++/// MOD (waypoint directions): the waypoint at the same place as `vias[k]` holding the other run, which makes the two one
++/// waypoint of both ways.
++fn via_twin(vias: &[Via], k: usize) -> Option<usize> {
++    let v = vias[k];
++    vias.iter().position(|o| o.piece == v.piece && o.s == v.s && o.run != v.run)
++}
++
++/// MOD (waypoint directions): how much sooner, s, the other run's trains must pass a waypoint's own track than the one
++/// beside it for the waypoint to stay on its own when it is given to them.
++const OWN_TRACK_S: f64 = 60.0;
++
++/// MOD (waypoint directions): waypoint `v` of `d`'s run `v.run` (not among `d.vias`) put on the other run: between the same
++/// two stops, on the track beside its own where that costs no more than `OWN_TRACK_S` over its own, so one given to the
++/// other way and back is where it was, also between tracks both ways; else on its own, or another of its piece. Where the
++/// other run does not go straight between the two stops, in any hop. Failing track that is there, the first that new
++/// crossovers would reach.
++fn other_way(net: &Network, id: u32, d: &LineData, v: Via, from: &EditFrom) -> Option<ViaSlot> {
++    let r = 1 - v.run;
++    let recs = net.edge_ok(v.piece).then(|| net.edge_recs[v.piece as usize].recs())?;
++    let own = recs.iter().position(|t| t.key == v.key)?;
++    let beside = net.piece_tracks(v.piece).map(|t| net.track(t)).find(|t| t.key == v.key).and_then(|t| t.partner).map(|q| net.track(q).key).filter(|&k| k != v.key);
++    // (a pair of which one track runs both ways has no partners: the nearest)
++    let mut at: Vec<usize> = (0..recs.len()).collect();
++    at.sort_by_key(|&i| if Some(recs[i].key) == beside { (0, 0) } else if i == own { (2, 0) } else { (if recs.len() == 2 { 0 } else { 3 }, i.abs_diff(own)) });
++    let at: Vec<Via> = at.into_iter().map(|i| Via { key: recs[i].key, ..v }).collect();
++    let stops = if r == 0 { d.stops.clone() } else { net.back_run(id).map_or_else(|| d.stops.iter().rev().copied().collect(), |b| b.0) };
++    let hop = (v.hop.1, v.hop.0);
++    let after = stops.windows(2).any(|w| (w[0], w[1]) == hop)
++        .then(|| (r, stops.len().saturating_sub(2).saturating_sub(v.hop_idx as usize) as u32, Some(hop)));
++    let slot = |v: Via, propose: bool| via_slot(net, id, d, v, after, None, None, Some(r), propose, from);
++    let found: Vec<(crate::track::net::RouteCost, ViaSlot)> = at.iter()
++        .filter_map(|&v| slot(v, false))
++        .filter_map(|s| if let ViaSlot::OnTrack(.., cost) = &s { Some((*cost, s)) } else { None })
++        .collect();
++    let best = found.iter().map(|f| f.0).reduce(|a, b| a.min(b));
++    if let Some(best) = best {
++        return found.into_iter().find(|f| !best.better_than(f.0, OWN_TRACK_S)).map(|f| f.1);
++    }
++    at.iter().find_map(|&v| slot(v, true))
++}
++
+ /// Candidate hops `(run, hop_idx, (from, to))` for a run `r` (`stops_r`): every hop in order, with `prefer` first on ties.
+ /// When `after` carries expected stop endpoints `(from, to)` from Exact Stops, verifies hop `ak` still names `(from, to)`
+ /// (in `stops_r` or `visit_stops`, covering picked stand-in stations) and otherwise re-finds the nearest occurrence of
+@@ -221,7 +313,7 @@ pub(super) fn route_via_cand(net: &Network, id: u32, d: &LineData, free_plats: b
+ }
+ 
+ enum ViaSlot {
+-    OnTrack(Vec<Via>, [Vec<PathEntry>; 2], Via),
++    OnTrack(Vec<Via>, [Vec<PathEntry>; 2], Via, crate::track::net::RouteCost),
+     Proposed(Vec<Via>, Via),
+ }
+ 
+@@ -230,8 +322,9 @@ enum ViaSlot {
+ /// Pass 1 finds nothing, Pass 3 prices every hop on both runs with `propose_cycle` (`without_plats`), ranking by
+ /// `cost_s`. The hops are the line's rows, which list the stops only the other run makes too: the search puts each
+ /// waypoint in the run's own hop (`hop_vias`), and only returns a cycle that passes it there. None where none does.
++/// MOD (waypoint directions): `only`: on that run alone; Pass 3 only with `propose`.
+ #[allow(clippy::too_many_arguments)]
+-fn via_slot(net: &Network, id: u32, d: &LineData, v: Via, after: Option<(u8, u32, Option<(u32, u32)>)>, prefer: Option<(u8, u32)>, insert: Option<u32>, from: &EditFrom) -> Option<ViaSlot> {
++fn via_slot(net: &Network, id: u32, d: &LineData, v: Via, after: Option<(u8, u32, Option<(u32, u32)>)>, prefer: Option<(u8, u32)>, insert: Option<u32>, only: Option<u8>, propose: bool, from: &EditFrom) -> Option<ViaSlot> {
+     let positions = |n: usize| (0..=n).filter(move |&j| insert.is_none_or(|slot| n > 0 && slot as usize == j));
+     let is_loop = closed(&d.stops);
+     let one_way_loop = crate::track::net::line_runs_once(d);
+@@ -244,9 +337,10 @@ fn via_slot(net: &Network, id: u32, d: &LineData, v: Via, after: Option<(u8, u32
+     } else {
+         cur_back.as_ref().map_or_else(|| d.stops.iter().rev().copied().collect(), |b| b.0.clone())
+     };
+-    let fwd_cands = run_hop_cands(0, &d.stops, fwd_visits.as_deref().unwrap_or(&d.stops), after, prefer);
++    let on_run = |r: u8| only.is_none_or(|o| o == r);
++    let fwd_cands = if !on_run(0) { vec![] } else { run_hop_cands(0, &d.stops, fwd_visits.as_deref().unwrap_or(&d.stops), after, prefer) };
+     let mut ret_cands: Option<Vec<(u8, u32, (u32, u32))>> = None;
+-    let build_ret = || run_hop_cands(1, &back_stops, &back_stops, after, prefer);
++    let build_ret = || if on_run(1) { run_hop_cands(1, &back_stops, &back_stops, after, prefer) } else { vec![] };
+ 
+     type OnTrackBest = (bool, crate::track::net::RouteCost, Vec<Via>, [Vec<PathEntry>; 2], Via);
+     let run_pass1 = |ret_cands: &mut Option<Vec<(u8, u32, (u32, u32))>>| -> (Option<OnTrackBest>, bool) {
+@@ -309,8 +403,11 @@ fn via_slot(net: &Network, id: u32, d: &LineData, v: Via, after: Option<(u8, u32
+     };
+     #[cfg(not(test))]
+     let best = run_pass1(&mut ret_cands).0;
+-    if let Some((_, _, vias, runs, placed)) = best {
+-        return Some(ViaSlot::OnTrack(vias, runs, placed));
++    if let Some((_, cost, vias, runs, placed)) = best {
++        return Some(ViaSlot::OnTrack(vias, runs, placed, cost));
++    }
++    if !propose {
++        return None;
+     }
+ 
+     let mut best3: Option<(bool, crate::track::net::RouteCost, Vec<Via>, Via)> = None;
+diff --git a/trainworld/sim/src/track/wasm/vias_tests.rs b/trainworld/sim/src/track/wasm/vias_tests.rs
+index 4973128..182d4db 100644
+--- a/trainworld/sim/src/track/wasm/vias_tests.rs
++++ b/trainworld/sim/src/track/wasm/vias_tests.rs
+@@ -901,3 +901,111 @@ fn t6488_a_side_switch_keeps_each_waypoint_on_its_run() {
+     assert_eq!(v0.key, fwd_after, "run 0 waypoint rekeyed to run 0's new track");
+     assert_eq!(v1.key, back_after, "run 1 waypoint rekeyed to run 1's new track");
+ }
++
++/// MOD (waypoint directions): run `run` of line `l` passes piece `e`.
++fn run_on(a: &TrackApi, l: u32, run: u8, e: u32) -> bool {
++    if run == 0 { on(a, l, e) } else { a.w.net.back_run(l).is_some_and(|b| b.1.iter().any(|&p| path_edge(p) == e)) }
++}
++
++fn via_runs(a: &TrackApi, l: u32) -> Vec<u8> {
++    a.w.net.line_vias(l).iter().map(|v| v.run).collect()
++}
++
++/// MOD (waypoint directions): a waypoint set to one way takes only that way's trains round; set to both ways it is one of
++/// each run at one place, which the save keeps, and which move and go together.
++#[test]
++fn a_waypoint_holds_one_way_the_other_or_both() {
++    let (mut a, l, [_, x1, _, _], far) = detour_line();
++    let tr = detour_slot(&a, far, 0);
++    assert_eq!(a.add_line_via_at(l, far, tr, 0.5, 0, 0, -1, -1, None), 0, "{}", a.issues());
++    let ways = |a: &TrackApi| [run_on(a, l, 0, far), run_on(a, l, 1, far)];
++    assert_eq!((via_runs(&a, l), ways(&a)), (vec![0], [true, false]));
++    assert_eq!(a.set_line_via_dir(l, 0, 1), 0, "{}", a.issues());
++    assert_eq!((via_runs(&a, l), ways(&a)), (vec![1], [false, true]), "the way back alone");
++    assert_eq!(a.set_line_via_dir(l, 0, 2), 0, "{}", a.issues());
++    assert_eq!((via_runs(&a, l), ways(&a)), (vec![0, 1], [true, true]), "both ways");
++    assert!(a.w.svc.lines[l as usize].ok);
++    let v = a.line_vias(l);
++    assert_eq!((v[0], v[2]), (v[6], v[8]), "at one place");
++
++    let bytes = a.save();
++    let mut b = TrackApi::new(-73.985, 40.758, true);
++    assert!(b.load(&bytes), "{}", b.issues());
++    assert_eq!((via_runs(&b, l), ways(&b)), (vec![0, 1], [true, true]), "the save keeps it");
++
++    // moved, both go
++    let first = detour_leg(&a, x1, far);
++    assert_eq!(a.move_line_via(l, 1, first, detour_slot(&a, first, 0), 0.5), 0, "{}", a.issues());
++    assert_eq!(via_runs(&a, l), [0, 1]);
++    assert!(a.w.net.line_vias(l).iter().all(|v| v.piece == first), "{:?}", a.w.net.line_vias(l));
++    assert_eq!(a.undo(), 0);
++    assert!(a.w.net.line_vias(l).iter().all(|v| v.piece == far));
++
++    // one way again, from either of the two
++    for (k, dir) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
++        assert_eq!(a.set_line_via_dir(l, k, dir), 0, "{}", a.issues());
++        assert_eq!((via_runs(&a, l), ways(&a)), (vec![dir as u8], [dir == 0, dir == 1]));
++        assert_eq!(a.undo(), 0);
++    }
++    assert_eq!(a.drop_line_via(l, 1), 0, "{}", a.issues());
++    assert_eq!((via_runs(&a, l), ways(&a)), (vec![], [false, false]), "both taken out");
++    assert_eq!(a.undo(), 0);
++    assert_eq!(via_runs(&a, l), [0, 1]);
++    assert_ne!(a.set_line_via_dir(l, 0, 3), 0);
++    assert_ne!(a.set_line_via_dir(l, 9, 0), 0);
++}
++
++/// MOD (waypoint directions): on a double track of one-way tracks the other way's waypoint goes on the track beside, and one
++/// moved onto the other way's track keeps its way.
++#[test]
++fn a_waypoint_turned_round_takes_the_track_beside() {
++    let crate::track::wasm::test_util::scenes::DoubleLine { mut a, line: l, main, .. } =
++        crate::track::wasm::test_util::scenes::double_line();
++    let slot_of = |a: &TrackApi, run: u8| {
++        let p = if run == 0 { a.w.net.line_path(l).to_vec() } else { a.w.net.back_run(l).unwrap().1 };
++        let key = p.iter().find(|&&p| path_edge(p) == main).map(|&p| crate::track::net::path_key(p)).unwrap();
++        a.w.net.edge_recs[main as usize].slot_of(key).unwrap() as u32
++    };
++    let (out, back) = (slot_of(&a, 0), slot_of(&a, 1));
++    assert_ne!(out, back, "premise: a track each way");
++    assert_eq!(a.add_line_via(l, main, out, 0.25), 0, "{}", a.issues());
++    let row = |a: &TrackApi| a.line_vias(l).chunks(6).map(|v| (v[1] as u32, v[5] as u8)).collect::<Vec<_>>();
++    assert_eq!(row(&a), [(out, 0)]);
++    assert_eq!(a.set_line_via_dir(l, 0, 1), 0, "{}", a.issues());
++    assert_eq!(row(&a), [(back, 1)]);
++    assert_eq!(a.move_line_via(l, 0, main, out, 0.3), 0, "{}", a.issues());
++    assert_eq!(row(&a), [(back, 1)], "moved, its way kept");
++    assert_eq!(a.set_line_via_dir(l, 0, 2), 0, "{}", a.issues());
++    assert_eq!(row(&a), [(out, 0), (back, 1)]);
++
++    // tracks that run both ways, one of the pair or the two: each way still takes its own, and turning there and back leaves
++    // it where it was
++    assert_eq!(a.drop_line_via(l, 0), 0, "{}", a.issues());
++    let one = a.w.net.slot_ways(main);
++    for ways in [[3, one[1] as u8], [one[0] as u8, 3], [3, 3]] {
++        assert_eq!(a.set_tracks_way(&[main, main], &[0, 1], &ways), 0, "{}", a.issues());
++        let (out, back) = (slot_of(&a, 0), slot_of(&a, 1));
++        assert_ne!(out, back, "premise: still a track each way");
++        assert_eq!(a.add_line_via_at(l, main, out, 0.25, 0, 0, -1, -1, None), 0, "{}", a.issues());
++        for (dir, want) in [(1, vec![(back, 1)]), (0, vec![(out, 0)]), (2, vec![(out, 0), (back, 1)]), (1, vec![(back, 1)])] {
++            assert_eq!(a.set_line_via_dir(l, 0, dir), 0, "{}", a.issues());
++            assert_eq!(row(&a), want, "{ways:?} to {dir}");
++        }
++        assert_eq!(a.drop_line_via(l, 0), 0, "{}", a.issues());
++    }
++}
++
++/// MOD (waypoint directions): one on a single track the other way's trains cannot run stays as it is.
++#[test]
++fn a_waypoint_on_a_one_way_single_is_never_the_other_ways() {
++    let (mut a, l, _, far, detour_edges) = single_bypass_line();
++    assert_eq!(a.set_edges_oneway(&detour_edges, &[2, 2, 2]), 0, "{}", a.issues());
++    assert_eq!(a.add_line_via(l, far, 0, 0.5), 0, "{}", a.issues());
++    let (vias, path, back) = (a.w.net.line_vias(l).to_vec(), a.w.net.line_path(l).to_vec(), a.w.net.back_run(l));
++    assert_eq!(vias[0].run, 1);
++    for dir in [0, 2] {
++        assert_ne!(a.set_line_via_dir(l, 0, dir), 0);
++        assert_eq!((a.w.net.line_vias(l), a.w.net.line_path(l), a.w.net.back_run(l)), (&vias[..], &path[..], back.clone()));
++    }
++    assert_eq!(a.set_line_via_dir(l, 0, 1), 0, "as it is already");
++}
 diff --git a/trainworld/sim/src/track/world/history.rs b/trainworld/sim/src/track/world/history.rs
 index 0471d7b..2787a50 100644
 --- a/trainworld/sim/src/track/world/history.rs
