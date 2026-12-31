@@ -1,9 +1,9 @@
 diff --git a/MOD-custom-timetable.md b/MOD-custom-timetable.md
 new file mode 100644
-index 0000000..a7faef0
+index 0000000..292483c
 --- /dev/null
 +++ b/MOD-custom-timetable.md
-@@ -0,0 +1,304 @@
+@@ -0,0 +1,305 @@
 +# Pachimon mod（時刻表カスタマイズ・端末間同期・区間の収支・走行中の列車・飛行機・信号場・観光路線 ほか）
 +
 +路線の停車地を1つ選び、そこを発車する時刻を自由に入力すると、列車（バス・フェリーも）がその時刻ちょうどに発車するようになる mod です。時刻表は曜日・祝日ごとに最大7通り作れます。
@@ -66,11 +66,12 @@ index 0000000..a7faef0
 +### 動き方
 +
 +- 接続すると、その端末にあるゲームがすべてリポジトリに保存されます。
-+- 遊んでいる間、ゲームは最短2分ごとに自動で保存されます。
++- 遊んでいる間、ゲームは最短2分ごとに自動で保存されます（大きいセーブは下のとおり間隔が延びます）。
 +- スタート画面を開くと、ほかの端末で保存されたゲームが自動で取り込まれ、まだこの端末にないゲームも一覧に出ます。
 +- 別の端末で開いている最中のゲームは、その旨が表示されます。2つの端末で別々に変更したゲームは、両方の版が残ります（ゲーム本来のアカウント同期の仕組みをそのまま使っています）。
 +- リポジトリには `trainsworld/` フォルダに、ゲームごとのセーブと直前の版が1つずつ入ります。保存のたびに履歴を残さない形で書き換えるので、遊び続けてもリポジトリは大きくなりません。
-+- 1つのセーブは4MBまでです（公式のアカウント同期と同じ制限）。
++- 1つのセーブは25MBまでです（公式のアカウント同期は4MBまで）。超えたゲームは同期だけが止まり、ブラウザの中の自動保存は続きます。
++- 2MBを超えるセーブは、1MBにつき1分（最長8分）の間隔で送ります。手動で保存したときと、ページを隠したときは、間隔を待たずに送ります。送れなかったときの再送も同じ間隔です。
 +
 +### 注意
 +
@@ -286,7 +287,7 @@ index 0000000..a7faef0
 +  - `ui/inspector/TimetableEditor.tsx`, `ui/inspector/timetableText.ts`：入力欄（新規）
 +  - `ui/inspector/SchedulePanel.tsx`, `ui/style.css`：スケジュールパネル（鉄道・バス・フェリー）への組み込み
 +  - `workers/protocol.ts`, `workers/clockEdits.ts`, `workers/clock.worker.ts`, `workers/clockFollowUp.ts`, `workers/stateRows.ts`, `workers/clockClient.ts`, `game/types.ts`, `workers/saveFile.ts`
-+  - `workers/githubSaves.ts`（新規）, `workers/cloud.ts`, `game/account.ts`, `game/accountGames.ts`, `ui/GithubSync.tsx`（新規）, `ui/SettingsTab.tsx`, `ui/StartMenu.tsx`, `ui/AccountPanel.tsx`：GitHubでの端末間同期
++  - `workers/githubSaves.ts`（新規）, `workers/cloud.ts`, `workers/slots.ts`, `workers/clock.worker.ts`, `game/account.ts`, `game/accountGames.ts`, `ui/GithubSync.tsx`（新規）, `ui/SettingsTab.tsx`, `ui/StartMenu.tsx`, `ui/AccountPanel.tsx`：GitHubでの端末間同期
 +  - `ui/inspector/TrackStretch.tsx`（新規）, `ui/inspector/TrackInspector.tsx`, `game/stretchMoney.ts`：区間の収支と通過人員
 +  - `ui/inspector/LiveTrains.tsx`（新規）, `ui/inspector/LineInspector.tsx`, `ui/inspector/BusInspector.tsx`：走行中の列車
 +  - `ferry/planeSky.ts`（新規）, `map/ferryDraw.ts`, `game/lineActions.ts`, `ui/BuildTab.tsx`, `ui/MoneyTab.tsx`, `game/boats.ts`, `game/fareCurve.ts`, `map/network.ts`, `workers/clock*.ts`, `workers/demand*.ts`：飛行機
@@ -5282,9 +5283,18 @@ index d969865..e764c21 100644
 +.live-trains .live-row { cursor: pointer; }
 +.live-trains .live-row:hover td { background: rgba(128,128,128,.12); }
 diff --git a/trainworld/app/src/workers/clock.worker.ts b/trainworld/app/src/workers/clock.worker.ts
-index 7426e3b..70b4ed7 100644
+index 7426e3b..f81d3f3 100644
 --- a/trainworld/app/src/workers/clock.worker.ts
 +++ b/trainworld/app/src/workers/clock.worker.ts
+@@ -28,7 +28,7 @@ import { isBorderPair, isMercTrack, isNewerError, SAVE_LEVEL, readStored, failRe
+ import type { EditOp, RouteAsk, StationAt, ToClock } from "./protocol";
+ import { stampAll } from "./cloud";
+ import { loadFailKey } from "../game/loadText";
+-import { autosave, bindSlots, CLOUD_RETRY_MS, initSlotChannel, notePasted, stay, cloudFlush, cloudKick, cloudUp, heldFrom, heldNew, hold, intoNewSlot, intoView, leave, letGoSlot, manageSlot, markEdited, noteUnsaved, pendingGame, pendingName, publishSlots, saves } from "./slots";
++import { autosave, bindSlots, cloudRetryWait, initSlotChannel, notePasted, stay, cloudFlush, cloudKick, cloudUp, heldFrom, heldNew, hold, intoNewSlot, intoView, leave, letGoSlot, manageSlot, markEdited, noteUnsaved, pendingGame, pendingName, publishSlots, saves } from "./slots";
+ import { setBetaChannel } from "../game/trackBuild";
+ import { setPublished } from "../game/localExtras";
+ import { rowsFirst } from "./clockWordLines";
 @@ -520,7 +520,12 @@ function failAnswer(msg: ToClock, issues: string[] = ["Internal"]) { // i18n-ign
  /** wall ms of the tick that first saw the game unsaved (0: saved): the three-period fallback counts from it, so the
   * first edit after a long quiet stretch still waits for a quiet moment */
@@ -5298,6 +5308,15 @@ index 7426e3b..70b4ed7 100644
    // T-4272: nor while answered edits owe their services, or the cars bought for them are off the ledger (an edit's
    // follow-up works them out and books them within a few tasks)
    if (!cs.api || cs.api.owed_left()) return;
+@@ -531,7 +536,7 @@ function tick() {
+   else if (!unsavedSince) unsavedSince = Date.now();
+   const due = saves.due || Date.now() - saves.savedAt >= AUTOSAVE_MS;
+   if (saves.dirty && due && (quiet() || Date.now() - unsavedSince >= 3 * AUTOSAVE_MS)) void autosave();
+-  else if (saves.cloudRetryAt && Date.now() >= saves.cloudRetryAt) { saves.cloudRetryAt = Date.now() + CLOUD_RETRY_MS; void cloudUp(saves.activeSlot); }
++  else if (saves.cloudRetryAt && Date.now() >= saves.cloudRetryAt) { saves.cloudRetryAt = Date.now() + cloudRetryWait(); void cloudUp(saves.activeSlot); }
+   noteUnsaved();
+ }
+ 
 @@ -939,6 +944,10 @@ type MessageHandlers = {
  };
  
@@ -5680,18 +5699,28 @@ index 0bffca5..2b825cd 100644
  /** the edges a rail line's strokes draw: its plan's path and its return run's */
  export function lineEdges(api: TrackApi, line: number): Uint32Array {
 diff --git a/trainworld/app/src/workers/cloud.ts b/trainworld/app/src/workers/cloud.ts
-index 5a90a3e..d2d3412 100644
+index 5a90a3e..f76ac90 100644
 --- a/trainworld/app/src/workers/cloud.ts
 +++ b/trainworld/app/src/workers/cloud.ts
 @@ -11,6 +11,7 @@ import { backupBeforeReplace, changeCloudDeletes, checkSave, checkSlot, deleteSl
  export { newGameId };
  import { accountEditOf, assignOrigins, editOf, syncedEditOf, withoutForkTime } from "./versions";
  import { patientFetch, CLOUD_STALL_MS } from "./patientFetch";
-+import { githubCall, isGithubBase } from "./githubSaves";
++import { GITHUB_MAX_SAVE, githubCall, isGithubBase } from "./githubSaves";
  import { BETA_CHANNEL, isBetaChannel, MERGED_BETA } from "../game/trackBuild";
  
  /** What a page needs to reach the account: the server, the session and this browser's device id.
-@@ -92,6 +93,10 @@ export function whyText(why: string): string {
+@@ -65,6 +66,9 @@ export interface AccountList {
+ 
+ /** Wall ms between two uploads of an autosaved game (the leaderboards' gap). */
+ export const GAP_MS = 120_000;
++/** MOD (GitHub save sync): the same for a save of `bytes`: a minute for each MB, so a big one does not fill a phone's line;
++ * under ELSEWHERE_MS, or a game being played here would not show as open elsewhere. */
++export const gapFor = (bytes: number) => Math.min(Math.max(GAP_MS, (bytes / (1 << 20)) * 60_000), 4 * GAP_MS);
+ /** The server's limits: a save, a picture, a name (bytes). Past 4.6 MB it closes the connection
+  * after its 413, which a browser may report as a network error, so a bigger save is never sent. */
+ const MAX_SAVE = 4 << 20, MAX_PICTURE = 512 << 10, MAX_NAME = 200, MAX_CITIES = 64;
+@@ -92,6 +96,10 @@ export function whyText(why: string): string {
    }
  }
  
@@ -5702,7 +5731,7 @@ index 5a90a3e..d2d3412 100644
  /** Called on a 401: the session is dead (the main thread drops the token). */
  let tokenGone: () => void = () => {};
  export function onTokenGone(f: () => void) { tokenGone = f; }
-@@ -110,6 +115,13 @@ export const editedThere = (g: AccountGame, rec: SyncRecord) => g.rev !== rec.re
+@@ -110,6 +118,13 @@ export const editedThere = (g: AccountGame, rec: SyncRecord) => g.rev !== rec.re
  interface Answer { status: number; json?: any; bytes?: Uint8Array; headers?: Headers }
  
  async function call(ctx: CloudContext, method: string, path: string, body?: BodyInit | object, want: "json" | "bytes" = "json"): Promise<Answer> {
@@ -5716,6 +5745,15 @@ index 5a90a3e..d2d3412 100644
    const headers: Record<string, string> = { Authorization: "Bearer " + ctx.token }; // i18n-ignore
    let payload: BodyInit | undefined;
    if (body instanceof FormData) payload = body;
+@@ -321,7 +336,7 @@ export async function upload(ctx: CloudContext, key: string, force = false): Pro
+       if (rec.error !== WHY_DAMAGED) await writeSync(key, { ...rec, error: WHY_DAMAGED });
+       return "failed";
+     }
+-    if (stored.bytes.length > MAX_SAVE) {
++    if (stored.bytes.length > (isGithubBase(ctx.base) ? GITHUB_MAX_SAVE : MAX_SAVE)) {
+       await writeSync(key, { ...rec, error: WHY_TOO_BIG });
+       return "failed";
+     }
 diff --git a/trainworld/app/src/workers/demand.worker.ts b/trainworld/app/src/workers/demand.worker.ts
 index 87c514f..6284101 100644
 --- a/trainworld/app/src/workers/demand.worker.ts
@@ -7090,12 +7128,100 @@ index 5050ffd..1ad3a89 100644
    groupMembers: { ...LINE_ROWS, demand: "neutral" },
    groupName: { ...LINE_ROWS, demand: "neutral" },
    groupLook: { ...LINE_ROWS, demand: "neutral" },
+diff --git a/trainworld/app/src/workers/githubSaves.test.ts b/trainworld/app/src/workers/githubSaves.test.ts
+new file mode 100644
+index 0000000..4c588f7
+--- /dev/null
++++ b/trainworld/app/src/workers/githubSaves.test.ts
+@@ -0,0 +1,82 @@
++// MOD (GitHub save sync): saves up to GITHUB_MAX_SAVE go up and come back whole, against a small stand-in for GitHub.
++// Run with: npx vite-node src/workers/githubSaves.test.ts
++import { gapFor, ELSEWHERE_MS, GAP_MS } from "./cloud";
++import { forgetGithubCache, GITHUB_MAX_SAVE, githubBase, githubCall } from "./githubSaves";
++
++const equal = (a: unknown, b: unknown, what = "") => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)}, not ${JSON.stringify(b)}`); };
++const test = async (name: string, run: () => Promise<void> | void) => { await run(); console.log(`ok ${name}`); };
++const MB = 1 << 20;
++
++const blobs = new Map<string, Uint8Array>(), trees = new Map<string, { path: string; sha: string }[]>(), commits = new Map<string, string>();
++let head = "", seq = 0, refuseOver = Infinity, bigSent = 0, moveOnce = false;
++const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status });
++globalThis.fetch = (async (url: string, init: RequestInit) => {
++  const path = String(url).replace("https://api.github.com/repos/me/saves", ""), post = init.method !== "GET";
++  const text = init.body instanceof Blob ? await init.body.text() : (init.body as string | undefined);
++  const body = text ? JSON.parse(text) : null;
++  if (path === "") return json({ private: true, default_branch: "main" });
++  if (path.startsWith("/contents/")) { trees.set("t0", []); commits.set("c0", "t0"); head = "c0"; return json({}, 201); }
++  if (path === "/git/ref/heads/main") return head ? json({ object: { sha: head } }) : json({}, 404);
++  if (path === "/git/blobs" && post) {
++    equal(body.encoding, "base64");
++    const b = Uint8Array.from(atob(body.content), (c) => c.charCodeAt(0));
++    if (b.length > MB) bigSent++;
++    if (b.length > refuseOver) return json({}, 422);
++    const sha = `b${++seq}`;
++    blobs.set(sha, b);
++    if (moveOnce && b.length > MB) { moveOnce = false; commits.set("other", commits.get(head)!); head = "other"; }
++    return json({ sha }, 201);
++  }
++  if (path.startsWith("/git/blobs/")) return new Response(blobs.get(path.slice(11)) as BodyInit);
++  if (path === "/git/trees") { const sha = `t${++seq}`; trees.set(sha, body.tree); return json({ sha }, 201); }
++  if (path.startsWith("/git/trees/")) return json({ tree: trees.get(path.slice(11).split("?")[0])!.map((e) => ({ ...e, type: "blob" })) });
++  if (path === "/git/commits") { const sha = `c${++seq}`; commits.set(sha, body.tree); return json({ sha }, 201); }
++  if (path.startsWith("/git/commits/")) return json({ tree: { sha: commits.get(path.slice(13)) } });
++  if (path === "/git/refs/heads/main") { head = body.sha; return json({}); }
++  throw new Error(`unexpected ${init.method} ${path}`);
++}) as typeof fetch;
++
++const call = (method: string, path: string, body?: unknown) => githubCall(githubBase("me", "saves"), "token", method, path, body);
++const bytesOf = (n: number) => { const b = new Uint8Array(n); let x = 1; for (let k = 0; k < n; k++) { x = (x * 1103515245 + 12345) & 0x7fffffff; b[k] = x >> 16; } return b; };
++const put = (id: string, b: Uint8Array, baseRev = 0) => {
++  const fd = new FormData();
++  fd.append("meta", JSON.stringify({ name: id, baseRev, device: "here" }));
++  fd.append("save", new Blob([b as BlobPart]), "game.save");
++  return call("PUT", `trainworld/games/${id}`, fd);
++};
++const same = async (id: string, b: Uint8Array) => {
++  forgetGithubCache();
++  const got = await call("GET", `trainworld/games/${id}`);
++  equal([got.status, got.bytes?.length, got.bytes!.every((v, k) => v === b[k])], [200, b.length, true], id);
++};
++
++await test("a save of every length comes back whole", async () => {
++  for (const n of [1, 2, 3, 0x7ffd, 0x7ffe, 0x7fff, 100_001]) { const b = bytesOf(n); equal((await put(`n${n}`, b)).status, 200); await same(`n${n}`, b); }
++});
++await test("a save as big as the limit goes up, one byte more does not", async () => {
++  const b = bytesOf(GITHUB_MAX_SAVE);
++  equal((await put("big", b)).status, 200);
++  await same("big", b);
++  bigSent = 0;
++  equal((await put("over", new Uint8Array(GITHUB_MAX_SAVE + 1))).status, 413);
++  equal(bigSent, 0);
++});
++await test("a branch that moves meanwhile does not send the save again", async () => {
++  const b = bytesOf(5 * MB);
++  bigSent = 0; moveOnce = true;
++  equal((await put("moved", b)).status, 200);
++  equal([bigSent, moveOnce], [1, false]);
++  await same("moved", b);
++  await same("big", bytesOf(GITHUB_MAX_SAVE));
++});
++await test("a size GitHub refuses is said to be too big, and not sent again", async () => {
++  refuseOver = 10 * MB; bigSent = 0;
++  equal((await put("no", bytesOf(12 * MB))).status, 413);
++  equal((await put("no", bytesOf(12 * MB + 5))).status, 413);
++  equal(bigSent, 1);
++  equal((await put("yes", bytesOf(9 * MB))).status, 200);
++});
++await test("the gap grows with the save, under the time a game shows as open elsewhere", () => {
++  equal([0.3, 2, 4, 25].map((m) => gapFor(m * MB) / 60_000), [2, 2, 4, 8]);
++  if (gapFor(GITHUB_MAX_SAVE) >= ELSEWHERE_MS || gapFor(0) !== GAP_MS) throw new Error("gap");
++});
 diff --git a/trainworld/app/src/workers/githubSaves.ts b/trainworld/app/src/workers/githubSaves.ts
 new file mode 100644
-index 0000000..f792c5a
+index 0000000..f63a863
 --- /dev/null
 +++ b/trainworld/app/src/workers/githubSaves.ts
-@@ -0,0 +1,278 @@
+@@ -0,0 +1,298 @@
 +// MOD (GitHub save sync): the account's games (workers/cloud.ts, T-988) kept in a private GitHub repository the player
 +// owns, for a copy of the game with no account server (a fork on GitHub Pages). cloud.ts's `call` hands every request
 +// of a context whose `base` is "github:<owner>/<repo>" here, and this answers the same routes the account server does
@@ -7124,8 +7250,11 @@ index 0000000..f792c5a
 +const API = "https://api.github.com";
 +const DIR = "trainsworld/";
 +const INDEX = DIR + "index.json";
-+/** The account server's limit, which cloud.ts checks first too. */
-+const MAX_SAVE = 4 << 20;
++/** The most a save may hold here, which cloud.ts checks first too. GitHub takes files up to 100 MB; the rest is room for
++ * a phone's memory and line. */
++export const GITHUB_MAX_SAVE = 25 << 20;
++/** The smallest save GitHub itself refused as too big since the page opened: one as big is not sent again. */
++let refusedAt = Infinity;
 +/** A game another device opened or saved this recently is "open elsewhere" (cloud.ts `ELSEWHERE_MS`). */
 +const ELSEWHERE_S = 600;
 +const KEEP_TOMBSTONES = 500;
@@ -7144,7 +7273,7 @@ index 0000000..f792c5a
 +async function gh(r: Repo, method: string, path: string, body?: unknown, accept = "application/vnd.github+json"): Promise<Response> {
 +  const headers: Record<string, string> = { Authorization: `Bearer ${r.token}`, Accept: accept, "X-GitHub-Api-Version": "2022-11-28" }; // i18n-ignore
 +  if (body !== undefined) headers["Content-Type"] = "application/json";
-+  return fetch(`${API}/repos/${r.owner}/${r.repo}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), cache: "no-store" });
++  return fetch(`${API}/repos/${r.owner}/${r.repo}${path}`, { method, headers, body: body === undefined ? undefined : body instanceof Blob ? body : JSON.stringify(body), cache: "no-store" });
 +}
 +
 +class GhError extends Error {
@@ -7155,10 +7284,24 @@ index 0000000..f792c5a
 +  return res;
 +}
 +
-+function toBase64(b: Uint8Array): string {
-+  let s = "";
-+  for (let k = 0; k < b.length; k += 0x8000) s += String.fromCharCode(...b.subarray(k, k + 0x8000));
-+  return btoa(s);
++/** `b` as a new blob's request body, encoded a piece at a time (whole threes of bytes, so the pieces join), so a big save
++ * is never held as one long string. */
++function blobBody(b: Uint8Array): Blob {
++  const PIECE = 0x7ffe, parts: string[] = ['{"encoding":"base64","content":"'];
++  for (let k = 0; k < b.length; k += PIECE) parts.push(btoa(String.fromCharCode(...b.subarray(k, k + PIECE))));
++  parts.push('"}');
++  return new Blob(parts);
++}
++/** Bytes past which a 422 for a new blob is taken as its size (nothing else is wrong with one this page encoded). */
++const BIG = 4 << 20;
++/** `b` stored as a blob: its sha. One GitHub will not take for its size is a 413. */
++async function putBlob(r: Repo, b: Uint8Array): Promise<string> {
++  const res = await gh(r, "POST", "/git/blobs", blobBody(b));
++  if (b.length > BIG && (res.status === 413 || res.status === 422)) {
++    refusedAt = Math.min(refusedAt, b.length);
++    throw new GhError(413);
++  }
++  return (await (await ok(res)).json()).sha;
 +}
 +
 +const branches = new Map<string, string>();
@@ -7222,6 +7365,8 @@ index 0000000..f792c5a
 + * answer to give once it is written. */
 +async function write(r: Repo, f: (s: Snapshot) => GhAnswer | { change: Change; answer: GhAnswer }): Promise<GhAnswer> {
 +  const branch = await branchOf(r);
++  // what an earlier attempt sent already: a save is sent once, however often the branch moves meanwhile
++  const sent = new Map<Uint8Array, string>();
 +  for (let attempt = 0; attempt < 4; attempt++) {
 +    cached = null;
 +    let snap = await snapshot(r);
@@ -7239,12 +7384,13 @@ index 0000000..f792c5a
 +    for (const [path, v] of change.files) {
 +      if (v === null) { tree.delete(path); continue; }
 +      if (v instanceof Uint8Array) {
-+        const b = await (await ok(await gh(r, "POST", "/git/blobs", { content: toBase64(v), encoding: "base64" }))).json();
-+        tree.set(path, b.sha);
++        const sha = sent.get(v) ?? await putBlob(r, v);
++        sent.set(v, sha);
++        tree.set(path, sha);
 +      } else tree.set(path, v.sha);
 +    }
 +    const idx = new TextEncoder().encode(JSON.stringify(change.index));
-+    tree.set(INDEX, (await (await ok(await gh(r, "POST", "/git/blobs", { content: toBase64(idx), encoding: "base64" }))).json()).sha);
++    tree.set(INDEX, await putBlob(r, idx));
 +    const t = await (await ok(await gh(r, "POST", "/git/trees", { tree: [...tree].map(([path, sha]) => ({ path, mode: "100644", type: "blob", sha })) }))).json();
 +    const c = await (await ok(await gh(r, "POST", "/git/commits", { message: "trainsworld saves", tree: t.sha, parents: [] }))).json(); // i18n-ignore
 +    // moved meanwhile (another device's write): start again from it
@@ -7316,7 +7462,7 @@ index 0000000..f792c5a
 +    const meta = JSON.parse(String(body.get("meta") ?? "{}")) as { name?: string; facts?: Record<string, unknown>; baseRev?: number; device?: string; force?: boolean; level?: number };
 +    const save = body.get("save"), pic = body.get("picture");
 +    if (!(save instanceof Blob)) return { status: 400 };
-+    if (save.size > MAX_SAVE) return { status: 413 };
++    if (save.size > GITHUB_MAX_SAVE || save.size >= refusedAt) return { status: 413 };
 +    const bytes = new Uint8Array(await save.arrayBuffer());
 +    const picture = pic instanceof Blob ? new Uint8Array(await pic.arrayBuffer()) : null;
 +    return write(r, (s) => {
@@ -7740,6 +7886,115 @@ index ace188b..fa16da4 100644
  }
  
  /** T-3948, T-4014: whether a newer build wrote this save, so this one cannot read all of it: a newer header format, a
+diff --git a/trainworld/app/src/workers/slots.ts b/trainworld/app/src/workers/slots.ts
+index 7a97e4b..ad82fc9 100644
+--- a/trainworld/app/src/workers/slots.ts
++++ b/trainworld/app/src/workers/slots.ts
+@@ -7,7 +7,7 @@ import type { MessageKey } from "../i18n"; // type only: this worker sends keys,
+ import type { TrackApi } from "../wasm/track/sim";
+ import { LEGACY_SAVE_CITY as city, listSlots, writeSlot, SlotTakenError, renameSlot, leaseSlot, ORIGINAL_SLOT, readStored, listBackups, writeBackup, backupSlot, BACKUP_STEPS, slotName, writePending, readSync, writeSync, withRoom, lastSync, deleteClipsOf, type PendingLoad, type SlotBackup, type SlotLease, type SlotSummary, type StoredSave } from "./saveFile";
+ import type { FromClock, ToClock } from "./protocol";
+-import { claim, editedHere, editedThere, fetchGame, GAP_MS, lastListFailure, listGames, newGameId, onTokenGone, removeSlot, sendDeletes, settle as settleCloud, splitOff, tieNew, tiedTo, upload, writeFetched, type CloudContext } from "./cloud";
++import { claim, editedHere, editedThere, fetchGame, gapFor, GAP_MS, lastListFailure, listGames, newGameId, onTokenGone, removeSlot, sendDeletes, settle as settleCloud, splitOff, tieNew, tiedTo, upload, writeFetched, type CloudContext } from "./cloud";
+ import { editOf, slotOrigins, syncedEditOf } from "./versions";
+ import { panicState } from "./clockPanic";
+ import { saveDb } from "../game/trackBuild";
+@@ -307,21 +307,37 @@ onTokenGone(() => send({ kind: "accountGone" }));
+ 
+ /** After slot `key` was written: up now (`force`, a save by hand), or once the gap since its last
+  * upload has passed. `fresh`: the slot's first write, which ties it to the account signed in. */
+-async function cloudAfterWrite(key: string, force: boolean, fresh: boolean) {
++async function cloudAfterWrite(key: string, force: boolean, fresh: boolean, bytes: number) {
++  sizes.set(key, bytes);
+   const ctx = saves.cloudCtx;
+   if (!ctx || saves.testPage) return;
+   let rec = await readSync(key);
+   if (!rec && fresh) rec = await tieNew(ctx, key);
+   if (!tiedTo(rec, ctx) || !ctx.on) return;
+-  const wait = force ? 0 : (rec.upAt ?? 0) + GAP_MS - Date.now();
+-  if (wait > 0) {
+-    if (!cloudTimers.has(key)) cloudTimers.set(key, setTimeout(() => { cloudTimers.delete(key); void cloudUp(key); }, wait));
+-    return;
+-  }
++  if (!force) { await cloudDue(key); return; }
+   clearTimeout(cloudTimers.get(key));
+   cloudTimers.delete(key);
+-  await cloudUp(key, force);
++  await cloudUp(key, true);
++}
++/** MOD (GitHub save sync): slot `key` up if its gap has passed, else once it has. Asked in the queue, after any upload
++ * running now: a big save's can outlast several autosaves, and those must wait the gap from its end. */
++function cloudDue(key: string): Promise<unknown> {
++  return cloudRun(async () => {
++    const rec = await readSync(key), now = Date.now();
++    // one that failed goes again at its retry (clock.worker.ts), not at each autosave
++    if (key === saves.activeSlot && saves.cloudRetryAt > now) return;
++    const wait = (rec?.upAt ?? 0) + gapFor(sizes.get(key) ?? 0) - now;
++    if (wait > 0) {
++      if (!cloudTimers.has(key)) cloudTimers.set(key, setTimeout(() => { cloudTimers.delete(key); void cloudDue(key); }, wait));
++      return;
++    }
++    clearTimeout(cloudTimers.get(key));
++    cloudTimers.delete(key);
++    await upNow(key, false);
++  });
+ }
++/** MOD: each slot's bytes as last written or sent, for the gap and the retry */
++const sizes = new Map<string, number>();
+ 
+ /** Slot `key` up as stored. The game in hand is claimed first; a 409 "elsewhere" on it means another
+  * device opened it, and this page gives way (a save by hand sends `force` and takes it back). */
+@@ -333,6 +349,7 @@ async function upNow(key: string, force: boolean) {
+   if (!ctx?.on || saves.testPage) return;
+   if (key === saves.activeSlot && !force && saves.cloudClaimed !== key) { await openOnAccount(ctx); await publishSlots(); return; }
+   const [s, rec] = await Promise.all([readStored(key), readSync(key)]);
++  if (s) sizes.set(key, s.bytes.length);
+   // T-2030: the clock's own saves go up with the next player change, a save by hand or a rename
+   if (!force && (!s || !rec || !editedHere(s, rec))) { if (key === saves.activeSlot) upFailed(false); return; }
+   const there = async () => s && tiedTo(rec, ctx) ? (await listGames(ctx))?.games.find((g) => g.id === rec.id) : undefined;
+@@ -353,9 +370,14 @@ async function upNow(key: string, force: boolean) {
+ }
+ 
+ 
+-export const CLOUD_RETRY_MS = 60_000;
++const CLOUD_RETRY_MS = 60_000;
++/** MOD (GitHub save sync): ms before the game in hand is tried again: a minute, or a big save's own gap */
++export function cloudRetryWait(): number {
++  const gap = gapFor(sizes.get(saves.activeSlot ?? "") ?? 0);
++  return gap > GAP_MS ? gap : CLOUD_RETRY_MS;
++}
+ function upFailed(failed: boolean) {
+-  saves.cloudRetryAt = failed ? Date.now() + CLOUD_RETRY_MS : 0;
++  saves.cloudRetryAt = failed ? Date.now() + cloudRetryWait() : 0;
+ }
+ 
+ async function giveWay(key: string) {
+@@ -390,6 +412,7 @@ async function openOnAccount(ctx: CloudContext) {
+   if (!key || !saves.activeLease || saves.cloudClaimed === key || saves.cloudTaken === key) return;
+   let [stored, rec] = await Promise.all([readStored(key), readSync(key)]);
+   if (!stored || !tiedTo(rec, ctx)) return; // a new game not written yet, or not on this account
++  sizes.set(key, stored.bytes.length);
+   const list = await listGames(ctx);
+   // T-2030: a player change here, written or not; the clock's own saves are not one
+   const changed = () => editedHere(stored!, rec!) || (saves.dirty && saves.editAt > syncedEditOf(rec!));
+@@ -600,7 +623,7 @@ export function autosave(): Promise<boolean> {
+       if (name) saves.newSlotName = null;
+       if (saves.unwritten === key) saves.unwritten = null;
+       await writeBackup(key, { bytes, at, day, city, ...summary, origin: saves.gameOrigin, edit }, saves.backupSteps);
+-      void cloudAfterWrite(key, force, first); // T-988
++      void cloudAfterWrite(key, force, first, bytes.length); // T-988
+       saves.savedAt = at;
+       saves.seenEdit = saves.editAt;
+       saves.saveFailure = undefined;
+@@ -701,7 +724,7 @@ export async function manageSlot(msg: Extract<ToClock, { kind: "saveSlot" }>) {
+           await writeSlot(key, { bytes, at: Date.now(), day: Math.floor(gameNow() / 86400), city, name: msg.name?.trim() || "Saved game", ...summary, origin: saves.gameOrigin, edit: saves.editAt || undefined }, undefined, undefined, { drop: clips.keys });
+         }, true).catch((err) => { throw host.outOfRoom(err) ? new Error(NO_MEMORY_TO_SAVE) : err; });
+         saves.seenEdit = saves.editAt;
+-        void cloudAfterWrite(key, false, true); // T-988: a new game on the account
++        void cloudAfterWrite(key, false, true, (await readStored(key))?.bytes.length ?? 0); // T-988: a new game on the account
+         // Finish earlier writes before releasing the old slot's guard. The new copy is already safe.
+         if (saves.activeLease) await autosave();
+         saves.activeLease?.release();
 diff --git a/trainworld/app/src/workers/stateRows.ts b/trainworld/app/src/workers/stateRows.ts
 index 454129c..b3e36ce 100644
 --- a/trainworld/app/src/workers/stateRows.ts
