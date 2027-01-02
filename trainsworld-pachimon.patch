@@ -1,9 +1,9 @@
 diff --git a/MOD-custom-timetable.md b/MOD-custom-timetable.md
 new file mode 100644
-index 0000000..ad74d1c
+index 0000000..5851c8d
 --- /dev/null
 +++ b/MOD-custom-timetable.md
-@@ -0,0 +1,414 @@
+@@ -0,0 +1,418 @@
 +# Pachimon mod（時刻表カスタマイズ・端末間同期・区間の収支・走行中の列車・信号場・観光路線 ほか）
 +
 +路線の停車地を1つ選び、そこを発車する時刻を自由に入力すると、列車（バス・フェリーも）がその時刻ちょうどに発車するようになる mod です。時刻表は曜日・祝日ごとに最大7通り作れます。
@@ -27,7 +27,11 @@ index 0000000..ad74d1c
 +  - 320 km/h 用に引いてある線路は、まっすぐなところだけ 360 km/h になり、カーブと坂は 320 km/h のままです。
 +  - 320 km/h から 360 km/h までの加速には、約 4.4 km かかります。駅の間が短い路線では、所要時間はほとんど変わりません。
 +- 速く走る区間ほど、前の列車との間隔をあけます（本家と同じ決め方）。360 km/h で走る区間を1時間に通れる列車は約 15 本（320 km/h では約 16 本）、地下鉄が 120 km/h で走る区間は約 28 本（100 km/h では約 30 本）です。
-+- 本家のままの説明書（`trainworld/docs/` と `trainworld/wiki/`）には、本家の最高速度（140・100・320 km/h）が書かれているところがあります。
++- **長い編成を組めます**。「地下鉄」は最大 16 両（本家は 12 両）、トラムは最大 5 車体（5連接。本家は 4 車体）、モノレールは最大 8 両（本家は 6 両）です。
++  - 1両（1車体）を 20 m と数えるので、いちばん長い編成には、その路線が停まるすべての駅に、地下鉄は 320 m、トラムは 100 m、モノレールは 160 m のホームが必要です。トラムとモノレールのホームは、この長さまで延ばせます（本家は 80 m と 120 m まで）。
++  - 「編成両数」が今のホームに入る上限のときに「＋」を押すと、ホームを延ばすボタンと費用が出ます（本家の機能）。
++  - 両数を 13 両以上（または、ホームに入るいちばん長い編成）にしてある路線を「地下鉄」に切り替えていた場合、本家では 12 両で走っていましたが、この mod で開くと、設定した両数（最大 16 両）で走ります。足りない車両は、開いたときに買います（サンドボックスでは無料）。
++- 本家のままの説明書（`trainworld/docs/` と `trainworld/wiki/`）には、本家の最高速度（140・100・320 km/h）や編成の上限（地下鉄 12 両など）が書かれているところがあります。
 +- **飛行機はありません**（この mod の v0.5 の版にはありました）。
 +  - 飛行機の路線があるセーブを開くと、その路線と、飛行機だけが使っていた空港を取り除き、持っていた機体の代金（1機 $90M）を資金に戻します。取り除いた数は、開いたときのお知らせ（「セーブデータを更新しました」）に出ます。元に戻す（Ctrl+Z）では戻りません。
 +
@@ -1182,6 +1186,37 @@ index c193611..42d881a 100644
 +same(walk(600, -1, 5), [500, 400, 360, 320, 250], "down");
 +same([both(350), both(450)], [[360, 320], [500, 400]], "from a typed speed");
 +same([nextSpeed(FLYOVER_MAX, 1, FLYOVER_MAX) ?? null, nextSpeed(FLYOVER_MAX, -1, FLYOVER_MAX)], [null, 320], "the flyover's end");
+diff --git a/trainworld/app/src/game/stationKinds.test.ts b/trainworld/app/src/game/stationKinds.test.ts
+index 31d0433..0314829 100644
+--- a/trainworld/app/src/game/stationKinds.test.ts
++++ b/trainworld/app/src/game/stationKinds.test.ts
+@@ -30,7 +30,7 @@ const ranges = () => TRACK_STATION_KINDS.map((k) => {
+   return [stepPlatform(track, track.platform[0], -1), stepPlatform(track, track.platform[1], 1)];
+ });
+ same(STATION_KIND_IDS.filter(stationKindShown), ["rail", "tram", "bus", "port"], "kinds as the boxes start");
+-same(ranges(), [[60, 400], [20, 80], [40, 120], [40, 200], [40, 320], [20, 20]], "ranges");
++same(ranges(), [[60, 400], [20, 100], [40, 160], [40, 200], [40, 320], [20, 20]], "ranges");
+ setModeChecked("monorail", true);
+ same(STATION_KIND_IDS.filter(stationKindShown), ["rail", "tram", "monorail", "bus", "port"], "kinds with Monorail ticked");
+ setModeChecked("rubberTyred", true);
+@@ -52,7 +52,7 @@ const autoAt = (len: number) => {
+     return [stationLength.peek(), stationPlatform.peek().peek()];
+   });
+ };
+-same(autoAt(300), [[300, 300], [80, 300], [120, 300], [200, 300], [300, 300], [20, 300]], "300 m on Auto clamps per kind while the setting stays 300");
++same(autoAt(300), [[300, 300], [100, 300], [160, 300], [200, 300], [300, 300], [20, 300]], "300 m on Auto clamps per kind while the setting stays 300");
+ same(autoAt(20), [[60, 20], [20, 20], [40, 20], [40, 20], [40, 20], [20, 20]], "20 m on Auto clamps to each kind's shortest");
+ for (const kind of [null, "bus", "port"] as const) {
+   autoKind.value = kind;
+@@ -61,7 +61,7 @@ for (const kind of [null, "bus", "port"] as const) {
+ stationPlatform.peek().value = 300;
+ 
+ stationChoice.value = "tram";
+-same(platformRange.peek().platform, [20, 80], "picked kind stepper uses its own range");
++same(platformRange.peek().platform, [20, 100], "picked kind stepper uses its own range");
+ same([stationPlatform.peek().peek(), stationLength.peek()], [60, 60], "picking tram restores its own length");
+ stationPlatform.peek().value = stepPlatform(platformRange.peek(), stationPlatform.peek().peek(), 1);
+ same([buildPlatforms.tram.peek(), buildPlatforms.auto.peek()], [80, 300], "stepping a picked kind leaves Auto's length alone");
 diff --git a/trainworld/app/src/game/stopCalls.test.ts b/trainworld/app/src/game/stopCalls.test.ts
 new file mode 100644
 index 0000000..e9ee6d3
@@ -1739,10 +1774,10 @@ index 0000000..ba5f90a
 +  return days.map((d, i) => (d.view ? { ...d, view: withTourists(svc, tour, { ...d.view, day: d.view.day ?? DEMAND_DAYS[i] }) } : d));
 +}
 diff --git a/trainworld/app/src/game/trackSpecs.ts b/trainworld/app/src/game/trackSpecs.ts
-index 98543b3..44692df 100644
+index 98543b3..c0d3fa6 100644
 --- a/trainworld/app/src/game/trackSpecs.ts
 +++ b/trainworld/app/src/game/trackSpecs.ts
-@@ -4,7 +4,7 @@ export const TRACK_SPECS = {
+@@ -4,21 +4,21 @@ export const TRACK_SPECS = {
    regular: { id: 0, name: "regular", family: 0, joinGroup: 0, lowestLevel: -30, vCapKmh: 160, minRadius: 25,
      priceScale: 1, levelMult: [2.8, 2.4, 2.0, 1.6, 1.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0], terrain: 1, water: 1, upkeep: 1, upkeepCut: 200,
      platform: [60, 400], quoteRows: [2, 1], grade: 0.06666666666666667, stationM: [75, 90, 125] },
@@ -1751,7 +1786,24 @@ index 98543b3..44692df 100644
      priceScale: 1.5, levelMult: [2.7999999999999994, 2.4, 2.0, 1.6000000000000003, 1.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0], terrain: 1, water: 1, upkeep: 1.5, upkeepCut: 200,
      platform: [60, 400], quoteRows: [3, 6], grade: 0.06666666666666667, stationM: [75, 90, 125] },
    streetTram: { id: 2, name: "streetTram", family: 1, joinGroup: 0, lowestLevel: -30, vCapKmh: 60, minRadius: 15,
-@@ -31,14 +31,14 @@ export const TRACK_SPECS = {
+     priceScale: 1, levelMult: [2.4, 2.0, 1.6, 1.2, 0.6, 0.1, 0.6, 1.1, 1.6, 2.1, 2.6], terrain: 0.25, water: 0.5, upkeep: 0.6, upkeepCut: 100,
+-    platform: [20, 80], quoteRows: [5, 8], grade: 0.10666666666666667, stationM: [4, 18, 25] },
++    platform: [20, 100], quoteRows: [5, 8], grade: 0.10666666666666667, stationM: [4, 18, 25] },
+   tram: { id: 3, name: "tram", family: 1, joinGroup: 0, lowestLevel: -30, vCapKmh: 75, minRadius: 15,
+     priceScale: 1, levelMult: [2.4, 2.0, 1.6, 1.2, 0.6, 0.5, 0.6, 1.1, 1.6, 2.1, 2.6], terrain: 0.25, water: 1, upkeep: 1, upkeepCut: 100,
+-    platform: [20, 80], quoteRows: [4, 7], grade: 0.10666666666666667, stationM: [4, 18, 25] },
++    platform: [20, 100], quoteRows: [4, 7], grade: 0.10666666666666667, stationM: [4, 18, 25] },
+   busway: { id: 4, name: "busway", family: 2, joinGroup: 1, lowestLevel: -30, vCapKmh: 60, minRadius: 12,
+     priceScale: 1, levelMult: [1.5999999999999999, 1.3333333333333333, 1.0666666666666667, 0.7999999999999999, 0.39999999999999997, 0.3333333333333333, 0.39999999999999997, 0.7333333333333334, 1.0666666666666667, 1.4, 1.7333333333333334], terrain: 0.25, water: 1, upkeep: 1, upkeepCut: 0,
+     platform: [40, 40], quoteRows: [9, 9], grade: 0.10666666666666667, stationM: [2, 2.4, 3.3333333333333335] },
+   monorail: { id: 5, name: "monorail", family: 3, joinGroup: 2, lowestLevel: 0, vCapKmh: 80, minRadius: 30,
+     priceScale: 1, levelMult: [2.0999999999999996, 1.7999999999999998, 1.5, 1.2000000000000002, 0.75, 0.6, 0.75, 1.125, 1.5, 1.875, 2.25], terrain: 0.5, water: 1, upkeep: 1, upkeepCut: 200,
+-    platform: [40, 120], quoteRows: [10, 13], grade: 0.09302325581395349, stationM: [57, 68.4, null] },
++    platform: [40, 160], quoteRows: [10, 13], grade: 0.09302325581395349, stationM: [66, 79.2, null] },
+   rubberTyred: { id: 6, name: "rubberTyred", family: 4, joinGroup: 3, lowestLevel: -30, vCapKmh: 80, minRadius: 25,
+     priceScale: 1, levelMult: [2.8, 2.4, 2.0, 1.6, 1.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0], terrain: 1, water: 1, upkeep: 1, upkeepCut: 200,
+     platform: [40, 200], quoteRows: [11, 14], grade: 0.13333333333333333, stationM: [75, 90, 125] },
+@@ -31,26 +31,26 @@ export const TRACK_SPECS = {
  } as const;
  
  export const TRAIN_TYPES = {
@@ -1767,17 +1819,20 @@ index 98543b3..44692df 100644
      runTrainKm: 5, runCarKm: 3.5, runFixed: 0, wearTrainKm: 0.5, carPrice: 3.75, fleet: 1, pick: true, holdsTrack: true,
 -    accel: 0.8, stopAddsS: 212.03028549382725, perHour: 16.502546689303905,
 -    averageKmh: { km: [27.432271540759167, 77.43038779861713, 164.7483078172553], mi: [23.50885521850875, 75.82398967636962, 161.94968752315185] } },
+-  tram: { topKmh: 75, dwellS: 30, turnaroundS: 120, ridersScale: 0.75, maxCars: 4, newCars: 2,
 +    accel: 0.8, stopAddsS: 237.91923868312756, perHour: 15.211267605633802,
 +    averageKmh: { km: [27.432271540759167, 77.43038779861713, 164.92326691800258], mi: [23.50885521850875, 75.82398967636962, 162.02181513784046] } },
-   tram: { topKmh: 75, dwellS: 30, turnaroundS: 120, ridersScale: 0.75, maxCars: 4, newCars: 2,
++  tram: { topKmh: 75, dwellS: 30, turnaroundS: 120, ridersScale: 0.75, maxCars: 5, newCars: 2,
      runTrainKm: 4, runCarKm: 2.5, runFixed: 0, wearTrainKm: 0.25, carPrice: 2, fleet: 4, pick: false, holdsTrack: true,
      accel: 1, stopAddsS: 52.407407407407845, perHour: 38.00586510263929,
-@@ -47,10 +47,10 @@ export const TRAIN_TYPES = {
+     averageKmh: { km: [35.85392843969015, 61.557948068397714, 71.11761477958662], mi: [31.822105535251385, 61.16746492778687, 70.98672913152153] } },
+-  monorail: { topKmh: 80, dwellS: 30, turnaroundS: 180, ridersScale: 0.8125, maxCars: 6, newCars: null,
++  monorail: { topKmh: 80, dwellS: 30, turnaroundS: 180, ridersScale: 0.8125, maxCars: 8, newCars: null,
      runTrainKm: 2, runCarKm: 2.5, runFixed: 0, wearTrainKm: 0.5, carPrice: 3, fleet: 8, pick: false, holdsTrack: true,
      accel: 1, stopAddsS: 54.15123456790025, perHour: 33.63321799307958,
      averageKmh: { km: [36.30817120622569, 64.48117640555034, 75.4597357227191], mi: [32.05812226783898, 64.0387013158875, 75.30750339210134] } },
 -  metro: { topKmh: 100, dwellS: 25, turnaroundS: 180, ridersScale: 1, maxCars: 12, newCars: null,
-+  metro: { topKmh: 120, dwellS: 25, turnaroundS: 180, ridersScale: 1, maxCars: 12, newCars: null,
++  metro: { topKmh: 120, dwellS: 25, turnaroundS: 180, ridersScale: 1, maxCars: 16, newCars: null,
      runTrainKm: 4, runCarKm: 3, runFixed: 0, wearTrainKm: 0.5, carPrice: 2.5, fleet: 0, pick: true, holdsTrack: true,
 -    accel: 1.2, stopAddsS: 53.85802469135797, perHour: 30.955414012738853,
 -    averageKmh: { km: [40.06319983513087, 76.96977695657912, 93.0403222590037], mi: [35.06230818570796, 76.34352677708485, 92.81025088941617] } },
@@ -1786,6 +1841,23 @@ index 98543b3..44692df 100644
    intercity: { topKmh: 160, dwellS: 60, turnaroundS: 180, ridersScale: 0.875, maxCars: 20, newCars: null,
      runTrainKm: 4, runCarKm: 2.5, runFixed: 0, wearTrainKm: 0.5, carPrice: 2.5, fleet: 0, pick: true, holdsTrack: true,
      accel: 0.9, stopAddsS: 119.02777777777828, perHour: 24.98714652956298,
+diff --git a/trainworld/app/src/game/trainPicks.test.ts b/trainworld/app/src/game/trainPicks.test.ts
+index 322993e..09a04b2 100644
+--- a/trainworld/app/src/game/trainPicks.test.ts
++++ b/trainworld/app/src/game/trainPicks.test.ts
+@@ -23,9 +23,9 @@ same(picksFor("train"), ["metro", "train", "intercity"], "High speed unticked in
+ same(picksFor("highSpeed"), ["metro", "train", "intercity", "highSpeed"], "a line that is high speed already");
+ 
+ const metro = (carsSet: number, cars: number) => ({ type: "metro" as const, carsSet, cars });
+-same(carsAs(metro(0, 12), "highSpeed", 20), 20, "the most that fits, as High speed");
+-same(carsAs(metro(16, 12), "highSpeed", 20), 16, "16 cars asked for, as High speed");
+-same(carsAs(metro(0, 12), "metro", 20), 12, "the line itself");
++same(carsAs(metro(0, 16), "highSpeed", 20), 20, "the most that fits, as High speed");
++same(carsAs(metro(18, 16), "highSpeed", 20), 18, "18 cars asked for, as High speed");
++same(carsAs(metro(0, 16), "metro", 20), 16, "the line itself");
+ same(carsAs(metro(0, 8), "highSpeed", 20), 8, "a shorter platform than its stations' own");
+ 
+ // a boat's row has no train line to name, and no player can have a cable line yet (T-7883), so it has no words
 diff --git a/trainworld/app/src/game/types.ts b/trainworld/app/src/game/types.ts
 index aa2fc78..353b5a3 100644
 --- a/trainworld/app/src/game/types.ts
@@ -12561,7 +12633,7 @@ index f878ddd..c876ec1 100644
 +    }
 +}
 diff --git a/trainworld/sim/src/track/params.rs b/trainworld/sim/src/track/params.rs
-index 3566e40..cdb36ce 100644
+index 3566e40..d365104 100644
 --- a/trainworld/sim/src/track/params.rs
 +++ b/trainworld/sim/src/track/params.rs
 @@ -16,15 +16,15 @@ pub const TRACE_MIN_RADIUS: f64 = 100.0;
@@ -12628,6 +12700,33 @@ index 3566e40..cdb36ce 100644
      min_radius: HSR_MIN_RADIUS,
      corner_radius: None,
      ring: false,
+@@ -578,7 +578,7 @@ const STREET_TRAM_TRACK: TrackSpec = TrackSpec {
+     section_s: 60.0,
+     conflict_s: 45.0,
+     platform_margin_s: 60.0,
+-    platform: (20, 80),
++    platform: (20, 100), // MOD: (upstream 80)
+     station_price: StationPrice::RailShare { ground: 4.0, share: 0.2 },
+     station_rate: StationRate::Stop,
+     quote_rows: (STREET_TRAM_ROW, STREET_TRAM_ROW + SINGLE_ROW_OFFSET),
+@@ -604,7 +604,7 @@ const TRAM_TRACK: TrackSpec = TrackSpec {
+     section_s: 60.0,
+     conflict_s: 45.0,
+     platform_margin_s: 60.0,
+-    platform: (20, 80),
++    platform: (20, 100), // MOD: (upstream 80)
+     station_price: StationPrice::RailShare { ground: 4.0, share: 0.2 },
+     station_rate: StationRate::Stop,
+     quote_rows: (TRAM_ROW, TRAM_ROW + SINGLE_ROW_OFFSET),
+@@ -648,7 +648,7 @@ const MONORAIL_TRACK: TrackSpec = TrackSpec {
+     ramp_floor: MONORAIL_RAMP_FLOOR,
+     ramp_aim: MONORAIL_RAMP_AIM_FLOOR,
+     conflict_s: 150.0,
+-    platform: (40, 120),
++    platform: (40, 160), // MOD: (upstream 120)
+     quote_rows: (MONORAIL_ROW, MONORAIL_ROW + SINGLE_ROW_OFFSET),
+     ..REGULAR
+ };
 @@ -797,7 +797,7 @@ impl TrackKind {
      pub fn trace_radii(self) -> (f64, f64) {
          match self {
@@ -12637,18 +12736,19 @@ index 3566e40..cdb36ce 100644
              _ => (TRACE_MIN_RADIUS, R_CAP),
          }
      }
-@@ -885,8 +885,9 @@ pub struct TrainSpec {
+@@ -885,8 +885,10 @@ pub struct TrainSpec {
  }
  
  // tools/wiki_build.py reads these rows: one field a line, none from another row
 +// MOD: top speeds: a Train's stays 160 km/h (upstream 140 since v0.6), high-speed trains run 360 (320) and a Metro 120 (100)
++// MOD: longest trains: a Metro of 16 cars (upstream 12), a tram of 5 sections (4) and a monorail of 8 cars (6)
  const TRAIN: TrainSpec = TrainSpec {
 -    top_kmh: 140.0,
 +    top_kmh: 160.0,
      accel: 1.0,
      brake: BRAKE,
      pull: TRAIN_PULL,
-@@ -904,7 +905,7 @@ const TRAIN: TrainSpec = TrainSpec {
+@@ -904,7 +906,7 @@ const TRAIN: TrainSpec = TrainSpec {
      fleet: 0,
  };
  const HIGH_SPEED: TrainSpec = TrainSpec {
@@ -12657,7 +12757,25 @@ index 3566e40..cdb36ce 100644
      accel: 0.8,
      brake: BRAKE,
      pull: TRAIN_PULL,
-@@ -958,7 +959,7 @@ const MONORAIL: TrainSpec = TrainSpec {
+@@ -931,7 +933,7 @@ const TRAM: TrainSpec = TrainSpec {
+     holds_track: true,
+     min_gap_s: 0,
+     riders_scale: 0.75,
+-    max_cars: 4,
++    max_cars: 5,
+     new_cars: Some(2),
+     run_train_km: 4.0,
+     run_car_km: 2.5,
+@@ -949,7 +951,7 @@ const MONORAIL: TrainSpec = TrainSpec {
+     holds_track: true,
+     min_gap_s: 0,
+     riders_scale: 0.8125,
+-    max_cars: 6,
++    max_cars: 8,
+     new_cars: None,
+     run_train_km: 2.0,
+     run_car_km: 2.5,
+@@ -958,7 +960,7 @@ const MONORAIL: TrainSpec = TrainSpec {
      fleet: 8,
  };
  const METRO: TrainSpec = TrainSpec {
@@ -12666,7 +12784,16 @@ index 3566e40..cdb36ce 100644
      accel: 1.2,
      brake: BRAKE,
      pull: TRAIN_PULL,
-@@ -1167,6 +1168,9 @@ pub const SECTION_BASE_S: f64 = 70.0;
+@@ -967,7 +969,7 @@ const METRO: TrainSpec = TrainSpec {
+     holds_track: true,
+     min_gap_s: 0,
+     riders_scale: 1.0,
+-    max_cars: 12,
++    max_cars: 16,
+     new_cars: None,
+     run_train_km: 4.0,
+     run_car_km: 3.0,
+@@ -1167,6 +1169,9 @@ pub const SECTION_BASE_S: f64 = 70.0;
  /// Signalling braking rate behind the block length term `v / 0.6`.
  pub const SIGNAL_BRAKE: f64 = 0.6;
  pub const SINGLE_TRACK_MARGIN_S: f64 = 120.0;
@@ -12676,7 +12803,7 @@ index 3566e40..cdb36ce 100644
  pub const PLATFORM_MARGIN_S: f64 = 60.0;
  pub const PASSING_S: f64 = 40.0;
  pub const TERMINUS_MARGIN_S: f64 = 60.0;
-@@ -1469,7 +1473,7 @@ mod kind_tests {
+@@ -1469,10 +1474,10 @@ mod kind_tests {
  
          assert_eq!(TrackKind::Tram.trace_radii(), (15.0, design_radius(TRAM_V_CAP_KMH)));
          assert_eq!(TrackKind::Regular.trace_radii(), (TRACE_MIN_RADIUS, R_CAP));
@@ -12684,7 +12811,11 @@ index 3566e40..cdb36ce 100644
 +        assert_eq!(TrackKind::HighSpeed.trace_radii(), (TRACE_MIN_RADIUS, design_radius(360.0)));
  
          assert_eq!(TrainType::Tram.line_cars(2), 2);
-         assert_eq!(TrainType::Tram.line_cars(8), 4);
+-        assert_eq!(TrainType::Tram.line_cars(8), 4);
++        assert_eq!(TrainType::Tram.line_cars(8), 5);
+         assert_eq!(TrainType::Train.line_cars(8), 8);
+     }
+ 
 diff --git a/trainworld/sim/src/track/perdir.rs b/trainworld/sim/src/track/perdir.rs
 index e3eccb9..4ff497c 100644
 --- a/trainworld/sim/src/track/perdir.rs
@@ -18818,6 +18949,84 @@ index e298772..5f8e57f 100644
      assert_eq!(b.save(), bytes);
      // ordinary track's 200 m ramps store nothing, so its saves are as they were
      let mut c = api();
+diff --git a/trainworld/sim/src/track/wasm/rebuild_tests.rs b/trainworld/sim/src/track/wasm/rebuild_tests.rs
+index 51dc480..3ebcd93 100644
+--- a/trainworld/sim/src/track/wasm/rebuild_tests.rs
++++ b/trainworld/sim/src/track/wasm/rebuild_tests.rs
+@@ -45,7 +45,7 @@ fn track_changes_type_with_all_it_joins() {
+         };
+         let cash = a.cash();
+         assert_eq!(a.set_edges_kind(&mains(&a), mono, &[]), 0, "{}", a.issues());
+-        check(&a, TrackKind::Monorail, TrainType::Monorail, 120);
++        check(&a, TrackKind::Monorail, TrainType::Monorail, 160);
+         assert_eq!(a.cash(), cash);
+         assert_eq!(a.undo(), 0, "{}", a.issues());
+         check(&a, TrackKind::Regular, TrainType::Metro, 200);
+@@ -81,7 +81,7 @@ fn track_changes_type_with_all_it_joins() {
+         let q = a.rebuild_quote(&edges, &st, 99., mono, &[]);
+         assert_eq!(&q[1..4], &[live(&a).len() as f64, 3., 0.], "{}", a.issue_kinds());
+         assert_eq!(a.rebuild_pieces(&edges, &st, 99., mono, &[]), 0, "{}", a.issues());
+-        check(&a, TrackKind::Monorail, TrainType::Monorail, 120);
++        check(&a, TrackKind::Monorail, TrainType::Monorail, 160);
+         assert!(a.w.svc.lines[line as usize].running && a.fleets()[8] > 0);
+         assert!((cash - a.cash() - q[0]).abs() < 1e-6, "{q:?}, paid {}", cash - a.cash());
+         if extended {
+@@ -1153,7 +1153,7 @@ fn run_with_joints() -> (TrackApi, [u32; 2], u32) {
+ ///   keeping their names; the line becomes a tram line, takes the tram dwell and turnaround it had rail's of, needs
+ ///   trams and runs. Then back to rail;
+ /// - part of a run becomes tram track, joining the rail beside it at a plain joint: the station all on tram track is a
+-///   tram stop, cut to 80 m, and the line, with a tram stop now, a tram line running onto the rail. The middle piece
++///   tram stop, cut to 100 m, and the line, with a tram stop now, a tram line running onto the rail. The middle piece
+ ///   alone would put the train line (no tram stop) on tram track: refused, saying so;
+ /// - tram track with a curve too tight for trains, rebuilt as rail: the curve is refused and stays tram track; the
+ ///   straight beside it becomes rail, joined to it;
+@@ -1177,7 +1177,7 @@ fn rebuilds_between_rail_and_tram() {
+     assert_eq!(live(&a), edges);
+     for (i, &n) in st.iter().enumerate() {
+         let s = a.w.net.station_data(n).unwrap();
+-        assert_eq!((s.platform, s.name.as_str(), s.built), (80, ["S0", "S1"][i], true));
++        assert_eq!((s.platform, s.name.as_str(), s.built), (100, ["S0", "S1"][i], true));
+     }
+     assert!(a.line_tram(line));
+     assert_eq!(a.line_stops(line), st);
+@@ -1185,12 +1185,12 @@ fn rebuilds_between_rail_and_tram() {
+     assert_eq!(a.w.net.line_stand_s(line), (DEFAULT_DWELL_S, 120.0));
+     assert!(a.w.svc.lines[l].running && !a.w.net.line_broken[l]);
+     assert!(cars_needed(&a.w)[4] > 0 && cars_needed(&a.w)[0] == 0 && a.fleets()[4] >= cars_needed(&a.w)[4]);
+-    // and back to rail: a tram stop's 80 m is long enough for a train
++    // and back to rail: a tram stop's 100 m is long enough for a train
+     assert_eq!(a.rebuild_pieces(&edges, &st, 99.0, 1, &[]), 0, "{}", a.issue_kinds());
+     assert!(edges.iter().all(|&e| a.w.net.edge_kind[e as usize] == TrackKind::Regular));
+     assert!(!a.line_tram(line) && a.w.svc.lines[l].running);
+     assert_eq!(a.w.net.line_stand_s(line), (30.0, 180.0));
+-    assert!(st.iter().all(|&n| a.w.net.platform_len(n) == 80));
++    assert!(st.iter().all(|&n| a.w.net.platform_len(n) == 100));
+ 
+     // part of a run
+     let (mut a, st, line) = run_with_joints();
+@@ -1209,7 +1209,7 @@ fn rebuilds_between_rail_and_tram() {
+     assert_eq!(a.rebuild_pieces(&part, &st[..1], 99.0, 4, &[]), 0, "{}", a.issue_kinds());
+     assert!(edges.iter().all(|&e| (a.w.net.edge_kind[e as usize] == TrackKind::Tram) == part.contains(&e)));
+     assert!(a.w.net.tram_stop(st[0]) && !a.w.net.tram_stop(st[1]));
+-    assert_eq!((a.w.net.platform_len(st[0]), a.w.net.platform_len(st[1])), (80, 200));
++    assert_eq!((a.w.net.platform_len(st[0]), a.w.net.platform_len(st[1])), (100, 200));
+     assert!(a.line_tram(line));
+     let l = line as usize;
+     assert_eq!(a.w.net.line_stand_s(line), (DEFAULT_DWELL_S, 120.0));
+@@ -1246,11 +1246,11 @@ fn rebuilds_between_rail_and_tram() {
+     let kinds = |a: &TrackApi, k: TrackKind| edges.iter().all(|&e| a.w.net.edge_kind[e as usize] == k);
+     let cash = a.cash();
+ 
+-    // rail to tram: stations cut to 80 m, the line a tram line with the tram dwell, nothing paid
++    // rail to tram: stations cut to 100 m, the line a tram line with the tram dwell, nothing paid
+     assert_eq!(a.set_edges_kind(&edges, 4, &[]), 0, "{}", a.issue_kinds());
+     assert_eq!(a.last_skipped(), 0);
+     assert!(kinds(&a, TrackKind::Tram));
+-    assert!(st.iter().all(|&n| a.w.net.platform_len(n) == 80 && !a.w.net.station_built(n)));
++    assert!(st.iter().all(|&n| a.w.net.platform_len(n) == 100 && !a.w.net.station_built(n)));
+     assert!(a.line_tram(line));
+     assert_eq!(a.w.net.line_stand_s(line), (DEFAULT_DWELL_S, 120.0));
+     assert_eq!(a.cash(), cash);
 diff --git a/trainworld/sim/src/track/wasm/route.rs b/trainworld/sim/src/track/wasm/route.rs
 index c3c04c5..a861c11 100644
 --- a/trainworld/sim/src/track/wasm/route.rs
@@ -20077,7 +20286,7 @@ index 2272904..a54b725 100644
  #[path = "bridge_tests.rs"]
  mod bridge_tests;
 diff --git a/trainworld/sim/src/track/wasm/tests/fleet_tests.rs b/trainworld/sim/src/track/wasm/tests/fleet_tests.rs
-index ca7426d..cdbd02b 100644
+index ca7426d..52f05cc 100644
 --- a/trainworld/sim/src/track/wasm/tests/fleet_tests.rs
 +++ b/trainworld/sim/src/track/wasm/tests/fleet_tests.rs
 @@ -315,7 +315,7 @@ fn high_speed_trains_are_a_fleet_of_their_own() {
@@ -20104,13 +20313,15 @@ index ca7426d..cdbd02b 100644
      let rows = [
 -        (TrainType::Train, 140.0, 1.0, 0.9, 30.0, 180.0, 0.9375, 20, None, 4.0, 2.5, 0, 2.5, Some(TrackKind::Regular)),
 -        (TrainType::HighSpeed, 320.0, 0.8, 0.9, 60.0, 180.0, 0.875, 20, None, 5.0, 3.5, 1, 3.75, Some(TrackKind::HighSpeed)),
+-        (TrainType::Tram, 75.0, 1.0, 0.9, 30.0, 120.0, 0.75, 4, Some(2), 4.0, 2.5, 4, 2.0, Some(TrackKind::Tram)),
+-        (TrainType::Monorail, 80.0, 1.0, 0.9, 30.0, 180.0, 0.8125, 6, None, 2.0, 2.5, 8, 3.0, Some(TrackKind::Monorail)),
 +        (TrainType::Train, 160.0, 1.0, 0.9, 30.0, 180.0, 0.9375, 20, None, 4.0, 2.5, 0, 2.5, Some(TrackKind::Regular)),
 +        (TrainType::HighSpeed, 360.0, 0.8, 0.9, 60.0, 180.0, 0.875, 20, None, 5.0, 3.5, 1, 3.75, Some(TrackKind::HighSpeed)),
-         (TrainType::Tram, 75.0, 1.0, 0.9, 30.0, 120.0, 0.75, 4, Some(2), 4.0, 2.5, 4, 2.0, Some(TrackKind::Tram)),
-         (TrainType::Monorail, 80.0, 1.0, 0.9, 30.0, 180.0, 0.8125, 6, None, 2.0, 2.5, 8, 3.0, Some(TrackKind::Monorail)),
++        (TrainType::Tram, 75.0, 1.0, 0.9, 30.0, 120.0, 0.75, 5, Some(2), 4.0, 2.5, 4, 2.0, Some(TrackKind::Tram)),
++        (TrainType::Monorail, 80.0, 1.0, 0.9, 30.0, 180.0, 0.8125, 8, None, 2.0, 2.5, 8, 3.0, Some(TrackKind::Monorail)),
          // they run on train track with a top speed and longest train of their own
 -        (TrainType::Metro, 100.0, 1.2, 0.9, 25.0, 180.0, 1.0, 12, None, 4.0, 3.0, 0, 2.5, None),
-+        (TrainType::Metro, 120.0, 1.2, 0.9, 25.0, 180.0, 1.0, 12, None, 4.0, 3.0, 0, 2.5, None),
++        (TrainType::Metro, 120.0, 1.2, 0.9, 25.0, 180.0, 1.0, 16, None, 4.0, 3.0, 0, 2.5, None),
          (TrainType::Intercity, 160.0, 0.9, 0.9, 60.0, 180.0, 0.875, 20, None, 4.0, 2.5, 0, 2.5, None),
          (TrainType::SmallBoat, 65.0, 0.25, 0.25, 60.0, 300.0, 1.0, 1, None, 30.0, 0.0, 5, 15.0, None),
          (TrainType::MediumBoat, 45.0, 0.2, 0.2, 60.0, 300.0, 2.0, 1, None, 30.0, 0.0, 3, 8.0, None),
@@ -20124,6 +20335,36 @@ index ca7426d..cdbd02b 100644
              assert_eq!(s.max_cars as u16 * CAR_LEN as u16, track.spec().platform.1, "{t:?} against its track's longest platform");
          }
      }
+@@ -826,7 +825,7 @@ fn t7691_a_lines_type_follows_its_stops_and_pick() {
+         assert_eq!(a.set_train_counts(id, 2, 2, 2), 0, "{}", a.issues());
+         runs(&mut a, 20, train);
+         assert_eq!(a.set_line_type(id, Metro as u8), 0, "{}", a.issues());
+-        runs(&mut a, 12, 12);
++        runs(&mut a, 16, 16);
+         assert_eq!(a.undo(), 0);
+         runs(&mut a, 20, train);
+     }
+@@ -918,9 +917,9 @@ fn faster_lines_checks_stop_spacing_and_car_limit() {
+         id
+     };
+ 
+-    let s_close = lay_corridor(&mut a, 0.0, &[0.0, 1000.0, 2000.0], TrackKind::Regular, 300);
++    let s_close = lay_corridor(&mut a, 0.0, &[0.0, 1000.0, 2000.0], TrackKind::Regular, 340);
+     let train_close = add(&mut a, &s_close, 8, TrainType::Train, "TrainClose");
+-    let train_13cars = add(&mut a, &s_close, 13, TrainType::Train, "Train13");
++    let train_17cars = add(&mut a, &s_close, 17, TrainType::Train, "Train17");
+     let train_one_stop = add(&mut a, &[s_close[0]], 4, TrainType::Train, "OneStop");
+ 
+     let s_far = lay_corridor(&mut a, 2000.0, &[0.0, 4000.0, 8000.0], TrackKind::Regular, 200);
+@@ -943,7 +942,7 @@ fn faster_lines_checks_stop_spacing_and_car_limit() {
+ 
+     let metro = a.faster_lines(TrainType::Train as u8, TrainType::Metro as u8);
+     assert!(metro.contains(&train_close), "1 km Train line should be listed: {metro:?}");
+-    assert!(!metro.contains(&train_13cars), "13-car Train line exceeds Metro limit: {metro:?}");
++    assert!(!metro.contains(&train_17cars), "17-car Train line exceeds Metro limit: {metro:?}");
+     assert!(!metro.contains(&train_far), "4 km Train line should not be listed: {metro:?}");
+     assert!(!metro.contains(&train_mixed), "uneven line with 15 km hop should not be listed: {metro:?}");
+     assert!(!metro.contains(&hsr_close), "HighSpeed line never listed in Train->Metro: {metro:?}");
 diff --git a/trainworld/sim/src/track/wasm/tests/util.rs b/trainworld/sim/src/track/wasm/tests/util.rs
 index c1a0bec..08581fb 100644
 --- a/trainworld/sim/src/track/wasm/tests/util.rs
