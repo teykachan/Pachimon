@@ -1,9 +1,9 @@
 diff --git a/MOD-custom-timetable.md b/MOD-custom-timetable.md
 new file mode 100644
-index 0000000..b769c91
+index 0000000..ad74d1c
 --- /dev/null
 +++ b/MOD-custom-timetable.md
-@@ -0,0 +1,401 @@
+@@ -0,0 +1,414 @@
 +# Pachimon mod（時刻表カスタマイズ・端末間同期・区間の収支・走行中の列車・信号場・観光路線 ほか）
 +
 +路線の停車地を1つ選び、そこを発車する時刻を自由に入力すると、列車（バス・フェリーも）がその時刻ちょうどに発車するようになる mod です。時刻表は曜日・祝日ごとに最大7通り作れます。
@@ -18,7 +18,16 @@ index 0000000..b769c91
 +
 +- **「列車」の最高速度は 160 km/h のまま**です（本家 v0.6 は 140 km/h に下げました）。定員（1両150人）など、ほかの変更は本家と同じです。
 +  - 「都市間」の最高速度も 160 km/h なので、この mod では「都市間」を選んでも速くはなりません（停車時間は「都市間」のほうが長く、60秒です）。
-+  - 本家のままの説明書（`trainworld/docs/`）には 140 km/h と書かれているところがあります。
++- **「地下鉄」の最高速度は 120 km/h** です（本家は 100 km/h）。
++  - 途中の駅間がおよそ 3.3 km までなら、「列車」より早く着きます（加速が速く、停車時間も短いため。最高速度が 100 km/h だと約 2.3 km まで）。
++  - 「ゴムタイヤ式地下鉄」は本家と同じ 80 km/h です。
++- **高速列車と高速線路の最高速度は 360 km/h** です（本家は 320 km/h）。
++  - 線路の道具の「目標最高速度」と「立体交差の速度」で、360 km/h を選べます。高速線路を選ぶと、目標は 360 km/h になります。
++  - カーブで出せる速度の決め方は本家と同じです。360 km/h で走るには、半径 約 9,100 m 以上のカーブが必要です（320 km/h では約 7,200 m）。坂は、1段あたり 450 m の長さで 360 km/h になります（320 km/h では 400 m）。
++  - 320 km/h 用に引いてある線路は、まっすぐなところだけ 360 km/h になり、カーブと坂は 320 km/h のままです。
++  - 320 km/h から 360 km/h までの加速には、約 4.4 km かかります。駅の間が短い路線では、所要時間はほとんど変わりません。
++- 速く走る区間ほど、前の列車との間隔をあけます（本家と同じ決め方）。360 km/h で走る区間を1時間に通れる列車は約 15 本（320 km/h では約 16 本）、地下鉄が 120 km/h で走る区間は約 28 本（100 km/h では約 30 本）です。
++- 本家のままの説明書（`trainworld/docs/` と `trainworld/wiki/`）には、本家の最高速度（140・100・320 km/h）が書かれているところがあります。
 +- **飛行機はありません**（この mod の v0.5 の版にはありました）。
 +  - 飛行機の路線があるセーブを開くと、その路線と、飛行機だけが使っていた空港を取り除き、持っていた機体の代金（1機 $90M）を資金に戻します。取り除いた数は、開いたときのお知らせ（「セーブデータを更新しました」）に出ます。元に戻す（Ctrl+Z）では戻りません。
 +
@@ -279,14 +288,18 @@ index 0000000..b769c91
 +  - iPhone・iPad では、編集の後の並べ直しも1秒待ってから始めます（前の片付けが済んでから）。それまでは、元の位置で描きます。
 +- **列車シミュレーションの WASM は1回だけ組み立てる**：時計ワーカーと並べ直しのワーカーで、同じものを使います。
 +- 変わっていない駅舎の形は、編集のたびに送り直しません。
++- **経路の検索で使うメモリと時間を減らす**（`track/quick.rs`, `net/labels.rs`, `net/cycle.rs`）：長い路線に駅を足すと、入れる位置の候補ごとに、最大で約40万通りの進み方を調べます。本家はそれを2か所に持っていて、増えるたびに写し直していました。この mod では1か所だけに持ち、写し直しません。列車シミュレーションのメモリは一度増えると減らないので、後の編集にも効きます。
++- **まだ造っていない線路を待つ経路しかないときも、候補を早く切り上げる**（`net/cut_off.rs` の `trip_waits`, `wasm/slot_price.rs`）：計画中の線路や渡り線を通らないと行けない駅を路線に足すと、本家ではすべての候補を最後まで調べるため、何十秒も待たされることがありました。この mod では、どの位置に入れても未建設のところを通ることを先に確かめ、そのときは普通の候補と同じように途中で切り上げます。
++  - 24 駅の路線に駅を1つ足す例では、36.9 秒が 1.5 秒になりました（パソコンでの計算時間）。選ばれる経路は以前と同じです（5つのゲームで、合わせて 976 回の編集の結果を比べました）。
 +
 +79 路線・689 駅のゲームで、移動の計算を止めて測った結果です（Safari と同じエンジン、iPhone と同じ設定。地図を描く分は含みません）。
 +
 +| | 以前 | 今 |
 +|---|---|---|
-+| 駅を6つ置いたときの最大 | 1,319 MB | 883 MB |
-+| 線路・路線・停車駅を32回編集したときの最大 | 1,766 MB | 1,176 MB |
-+| ゲームを開くときの最大 | 1,201 MB | 1,099 MB |
++| 駅を6つ置いたときの最大 | 1,319 MB | 891 MB |
++| 線路・路線・停車駅を32回編集したときの最大 | 1,766 MB | 1,077 MB |
++| ゲームを開くときの最大 | 1,201 MB | 1,102 MB |
++| 32回編集したあとの、列車シミュレーションのメモリ | 209 MB | 129 MB |
 +
 +## 終点で折り返す向き
 +
@@ -369,7 +382,7 @@ index 0000000..b769c91
 +  - `net.rs`, `net/edit.rs`, `net/store.rs`, `runs.rs`（`one_dir_runs`）, `ring.rs`（`end_at_turns`）, `service/build.rs`, `wasm/lines.rs`（`set_line_one_dir`）, `wasm/platforms.rs`（`settle_edit`）, `wasm/second_call.rs`（`ends_at_either`）, `wasm/order_table.rs`, `wasm/stop_places.rs`, `wasm/service.rs`, `save/blocks/pachimon.rs`（`LOD1`）, `wasm/one_dir_tests.rs`（新規）：片方向運転
 +  - `wasm/lines.rs`, `params.rs`：最高速度の下限 20 km/h
 +  - `demand/network.rs`（`SEATED_RIDE_WEIGHT`）, `demand/kernel/search.rs`, `demand/api/service.rs`, `demand/api/setup.rs`, `demand/intercity/setup.rs`：座席制を長距離の利用者が選ぶ
-+  - `params.rs`：「列車」の最高速度 160 km/h
++  - `params.rs`, `app/src/game/trackSpecs.ts`, `app/src/game/ui.ts`, `app/src/game/palette.ts`：最高速度（「列車」160 km/h、「地下鉄」120 km/h、高速列車と高速線路 360 km/h）
 +  - `net.rs`（`planes_old`）, `save/blocks/mid.rs`, `wasm/saves.rs`（`drop_planes`）, `wasm/mend.rs`：飛行機のあったセーブの読み込み
 +  - `net/cycle.rs`（`SHARED_TRACK_LEAN`）, `platgoal.rs`（`beside_own_track`, `aim`）, `wasm/platforms.rs`（`route_base`）, `wasm/timetable.rs`（`off_shared_tracks`）, `wasm/saves.rs`, `wasm/shared_track_tests.rs`（新規）：2本の線路の使い分け
 +  - `perdir.rs`, `wasm/lines.rs`, `wasm/platforms.rs`（`at_either_platform`）, `wasm/stop_places.rs`（`new_ways`）：同じ駅の両方向の1線ホームを1つの停車駅に
@@ -399,7 +412,7 @@ index 0000000..b769c91
 +  - `public/debug-overlay.js`（新規）, `index.html`：`?debug=1`
 +  - `game/panicRecord.ts`（新規）, `game/panicRecord.test.ts`（新規）, `ui/PanicRecord.tsx`（新規）, `workers/clockClient.ts`, `main.ts`, `ui/style-main.css`：列車シミュレーションのエラーの記録
 +  - `map/trainGuard.ts`, `map/networkEval.test.ts`：地図の上で待たせる列車
-+  - `workers/collect.ts`（新規）, `workers/linePlaces.ts`, `workers/linePlacesPart.test.ts`（新規）, `workers/railPolylines.ts`, `workers/clockMain.ts`, `workers/clockPost.ts`, `workers/clock.worker.ts`, `workers/clockClient.ts`, `workers/slots.ts`, `workers/protocolEdits.ts`, `map/network.ts`, `map/buildingFloors.ts`：編集で使うメモリ
++  - `workers/collect.ts`（新規）, `workers/linePlaces.ts`, `workers/linePlacesPart.test.ts`（新規）, `workers/railPolylines.ts`, `workers/clockMain.ts`, `workers/clockPost.ts`, `workers/clock.worker.ts`, `workers/clockClient.ts`, `workers/slots.ts`, `workers/protocolEdits.ts`, `map/network.ts`, `map/buildingFloors.ts`, `sim/src/track/quick.rs`（新規）, `sim/src/track/net/labels.rs`, `sim/src/track/net/cycle.rs`, `sim/src/track/net/aims.rs`, `sim/src/track/net/cut_off.rs`, `sim/src/track/wasm/slot_price.rs`, `sim/src/track/wasm/stop_places.rs`, `sim/src/track/wasm/waits_tests.rs`（新規）：編集で使うメモリと時間
 +  - `i18n/messages/*.json`, `i18n/messages/ja.json`, `i18n/context.json`, `i18n/sources/ja.json`
 +
 +## ライセンス
@@ -700,17 +713,28 @@ index 4f85c3d..bc301f0 100644
        const l = w.save.lines.find((x) => x.num === op.line);
        if (!l) return false;
 diff --git a/trainworld/app/src/game/effectiveTable.ts b/trainworld/app/src/game/effectiveTable.ts
-index 942984e..f0065e7 100644
+index 942984e..5151f46 100644
 --- a/trainworld/app/src/game/effectiveTable.ts
 +++ b/trainworld/app/src/game/effectiveTable.ts
-@@ -58,7 +58,7 @@ export const DRIVES = {
+@@ -58,9 +58,9 @@ export const DRIVES = {
  /** The example trips' rides: km of line, the stretches between stops, minutes aboard. */
  export const RIDES = {
    metro: { km: 7.2, stretches: 10, min: 12.792 },
 -  train: { km: 25, stretches: 6, min: 17.954 },
 +  train: { km: 25, stretches: 6, min: 17.434 },
    tram: { km: 7.5, stretches: 15, min: 18.898 },
-   hsr: { km: 540, stretches: 2, min: 107.318 },
+-  hsr: { km: 540, stretches: 2, min: 107.318 },
++  hsr: { km: 540, stretches: 2, min: 96.931 },
+ } as const;
+ 
+ /** The plot's points are evenly spaced on a log axis over these km: the drive to the city center, and the time aboard
+@@ -71,6 +71,6 @@ export const FAR_DETOUR = 1.067;
+ export const NEAR_DRIVE_MIN = [1.396, 1.496, 1.602, 1.717, 1.839, 1.97, 2.111, 2.262, 2.423, 2.596, 2.781, 2.98, 3.192, 3.42, 3.664, 3.925, 4.205, 4.505, 4.827, 5.171, 5.54, 5.936, 6.359, 6.813, 7.299, 7.82, 8.378, 8.975, 9.616, 10.302, 10.955, 11.525, 12.137, 12.792, 13.493, 14.245, 15.05, 15.913, 16.837, 17.828, 18.889, 20.025, 21.243, 22.548, 23.946, 25.443, 27.047, 28.766, 30.607, 32.58, 34.694, 36.958, 39.384, 41.897, 42.678, 43.514, 44.41, 45.37, 46.399, 47.501, 48.682] as const;
+ export const FAR_RIDE_MIN = {
+   intercity: [20.19, 21.422, 22.732, 24.184, 25.799, 27.518, 29.347, 31.293, 33.364, 35.568, 37.913, 40.409, 43.065, 45.891, 48.898, 52.098, 55.504, 59.128, 62.984, 67.087, 71.454, 76.101, 81.046, 86.308, 91.907, 97.866, 104.206, 110.954, 118.134, 125.774, 133.905, 142.557, 151.764, 161.561, 171.987, 183.081, 194.887, 207.45, 220.819, 235.046, 250.184, 266.294, 283.436, 301.679, 321.091, 341.748, 363.73, 387.121, 412.013, 438.502, 466.689, 496.684, 528.603, 562.568, 598.712, 637.175, 678.104, 721.657, 768.005, 817.324, 869.807],
+-  hsr: [12.137, 12.753, 13.408, 14.106, 14.848, 15.637, 16.478, 17.372, 18.324, 19.336, 20.414, 21.561, 22.781, 24.08, 25.461, 26.932, 28.497, 30.162, 31.934, 33.819, 35.826, 37.961, 40.233, 42.651, 45.223, 47.961, 50.985, 54.319, 57.867, 61.643, 65.66, 69.935, 74.485, 79.326, 84.478, 89.96, 95.793, 102.001, 108.607, 115.637, 123.117, 131.077, 139.548, 148.562, 158.154, 168.361, 179.223, 190.782, 203.081, 216.17, 230.098, 244.919, 260.691, 277.475, 295.335, 314.34, 334.564, 356.085, 378.986, 403.357, 429.29],
++  hsr: [11.501, 12.049, 12.631, 13.251, 13.911, 14.613, 15.36, 16.155, 17.001, 17.901, 18.859, 19.878, 20.963, 22.117, 23.345, 24.652, 26.043, 27.523, 29.098, 30.774, 32.558, 34.456, 36.476, 38.625, 40.912, 43.345, 46.059, 49.077, 52.289, 55.707, 59.343, 63.213, 67.332, 71.714, 76.378, 81.34, 86.621, 92.241, 98.22, 104.584, 111.355, 118.561, 126.229, 134.389, 143.072, 152.312, 162.145, 172.608, 183.742, 195.59, 208.199, 221.616, 235.893, 251.086, 267.253, 284.457, 302.765, 322.247, 342.978, 365.039, 388.515],
+   maglev: [9.048, 9.377, 9.726, 10.098, 10.494, 10.915, 11.364, 11.84, 12.348, 12.888, 13.463, 14.074, 14.725, 15.418, 16.155, 16.939, 17.774, 18.662, 19.607, 20.612, 21.682, 22.821, 24.033, 25.322, 26.695, 28.155, 29.878, 31.891, 34.032, 36.311, 38.736, 41.317, 44.063, 46.985, 50.094, 53.403, 56.924, 60.671, 64.659, 68.902, 73.417, 78.222, 83.335, 88.775, 94.565, 100.726, 107.283, 114.259, 121.683, 129.584, 137.991, 146.937, 156.457, 166.587, 177.367, 188.839, 201.046, 214.036, 227.86, 242.569, 258.223],
  } as const;
 diff --git a/trainworld/app/src/game/exactRows.test.ts b/trainworld/app/src/game/exactRows.test.ts
 index 224dfe4..be70854 100644
@@ -993,6 +1017,21 @@ index 0000000..bfe81b8
 +  tightClosed = true;
 +  if (memoryNote.peek()?.kind === "tight") memoryNote.value = null;
 +}
+diff --git a/trainworld/app/src/game/palette.ts b/trainworld/app/src/game/palette.ts
+index 4f20bbf..08bd156 100644
+--- a/trainworld/app/src/game/palette.ts
++++ b/trainworld/app/src/game/palette.ts
+@@ -34,8 +34,8 @@ export const levelColour = (l: number): string => rampColour(LEVEL_STOPS, l);
+ 
+ /** The Speed display's colours by km/h, one ramp for trains, trams, buses and ferries (T-3013);
+  * the stroke shader is built from the same stops. Maroon to red, orange, yellow (a tram's top speed), yellow-green,
+- * green, blue-green, blue, indigo and purple at high-speed track's 320. */
+-export const SPEED_STOPS: [number, string][] = [[1, "#8a2232"], [20, "#d85b4b"], [40, "#e2922e"], [60, "#d9b92e"], [80, "#a3c23c"], [110, "#4aa850"], [160, "#4e9d95"], [200, "#397bc1"], [260, "#5b4fc9"], [320, "#a03fc2"], [600, "#d6409a"]];
++ * green, blue-green, blue, indigo and purple at high-speed track's 360 (MOD: upstream 320). */
++export const SPEED_STOPS: [number, string][] = [[1, "#8a2232"], [20, "#d85b4b"], [40, "#e2922e"], [60, "#d9b92e"], [80, "#a3c23c"], [110, "#4aa850"], [160, "#4e9d95"], [200, "#397bc1"], [260, "#5b4fc9"], [360, "#a03fc2"], [600, "#d6409a"]];
+ 
+ /** Each stop list's colours as numbers, parsed once. */
+ const STOP_RGB = new WeakMap<[number, string][], [number, number, number][]>();
 diff --git a/trainworld/app/src/game/panicRecord.test.ts b/trainworld/app/src/game/panicRecord.test.ts
 new file mode 100644
 index 0000000..369e3b0
@@ -1127,6 +1166,22 @@ index 4c17324..c1723e6 100644
  };
  
  /** Whether a parsed value stays inside the limits: depth, node (up to `maxNodes`) and key counts, string lengths,
+diff --git a/trainworld/app/src/game/speedStep.test.ts b/trainworld/app/src/game/speedStep.test.ts
+index c193611..42d881a 100644
+--- a/trainworld/app/src/game/speedStep.test.ts
++++ b/trainworld/app/src/game/speedStep.test.ts
+@@ -17,7 +17,7 @@ const walk = (from: number, dir: number, n: number) => {
+ };
+ const both = (v: number) => [nextSpeed(v, 1, DESIGN_GUARD), nextSpeed(v, -1, DESIGN_GUARD)];
+ 
+-same(walk(250, 1, 5), [320, 400, 500, 600, 700], "up");
+-same(walk(600, -1, 5), [500, 400, 320, 250, 200], "down");
+-same([both(350), both(450)], [[400, 320], [500, 400]], "from a typed speed");
+-same([nextSpeed(FLYOVER_MAX, 1, FLYOVER_MAX) ?? null, nextSpeed(FLYOVER_MAX, -1, FLYOVER_MAX)], [null, 250], "the flyover's end");
++same(walk(250, 1, 5), [320, 360, 400, 500, 600], "up");
++same(walk(600, -1, 5), [500, 400, 360, 320, 250], "down");
++same([both(350), both(450)], [[360, 320], [500, 400]], "from a typed speed");
++same([nextSpeed(FLYOVER_MAX, 1, FLYOVER_MAX) ?? null, nextSpeed(FLYOVER_MAX, -1, FLYOVER_MAX)], [null, 320], "the flyover's end");
 diff --git a/trainworld/app/src/game/stopCalls.test.ts b/trainworld/app/src/game/stopCalls.test.ts
 new file mode 100644
 index 0000000..e9ee6d3
@@ -1684,10 +1739,19 @@ index 0000000..ba5f90a
 +  return days.map((d, i) => (d.view ? { ...d, view: withTourists(svc, tour, { ...d.view, day: d.view.day ?? DEMAND_DAYS[i] }) } : d));
 +}
 diff --git a/trainworld/app/src/game/trackSpecs.ts b/trainworld/app/src/game/trackSpecs.ts
-index 98543b3..8bdbbd3 100644
+index 98543b3..44692df 100644
 --- a/trainworld/app/src/game/trackSpecs.ts
 +++ b/trainworld/app/src/game/trackSpecs.ts
-@@ -31,10 +31,10 @@ export const TRACK_SPECS = {
+@@ -4,7 +4,7 @@ export const TRACK_SPECS = {
+   regular: { id: 0, name: "regular", family: 0, joinGroup: 0, lowestLevel: -30, vCapKmh: 160, minRadius: 25,
+     priceScale: 1, levelMult: [2.8, 2.4, 2.0, 1.6, 1.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0], terrain: 1, water: 1, upkeep: 1, upkeepCut: 200,
+     platform: [60, 400], quoteRows: [2, 1], grade: 0.06666666666666667, stationM: [75, 90, 125] },
+-  highSpeed: { id: 1, name: "highSpeed", family: 0, joinGroup: 0, lowestLevel: -30, vCapKmh: 320, minRadius: 50,
++  highSpeed: { id: 1, name: "highSpeed", family: 0, joinGroup: 0, lowestLevel: -30, vCapKmh: 360, minRadius: 50,
+     priceScale: 1.5, levelMult: [2.7999999999999994, 2.4, 2.0, 1.6000000000000003, 1.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0], terrain: 1, water: 1, upkeep: 1.5, upkeepCut: 200,
+     platform: [60, 400], quoteRows: [3, 6], grade: 0.06666666666666667, stationM: [75, 90, 125] },
+   streetTram: { id: 2, name: "streetTram", family: 1, joinGroup: 0, lowestLevel: -30, vCapKmh: 60, minRadius: 15,
+@@ -31,14 +31,14 @@ export const TRACK_SPECS = {
  } as const;
  
  export const TRAIN_TYPES = {
@@ -1696,11 +1760,32 @@ index 98543b3..8bdbbd3 100644
      runTrainKm: 4, runCarKm: 2.5, runFixed: 0, wearTrainKm: 0.5, carPrice: 2.5, fleet: 0, pick: true, holdsTrack: true,
 -    accel: 1, stopAddsS: 77.39858906525615, perHour: 26.703296703296704,
 -    averageKmh: { km: [36.91769695253583, 87.39136019180546, 121.68651355500243], mi: [32.20259434275065, 86.23710796318592, 121.12216926339697] } },
+-  highSpeed: { topKmh: 320, dwellS: 60, turnaroundS: 180, ridersScale: 0.875, maxCars: 20, newCars: null,
 +    accel: 1, stopAddsS: 85.59413580246928, perHour: 24.98714652956298,
 +    averageKmh: { km: [36.91769695253583, 90.8658902348771, 134.43014997190727], mi: [32.20259434275065, 89.48862455419591, 133.66926804487358] } },
-   highSpeed: { topKmh: 320, dwellS: 60, turnaroundS: 180, ridersScale: 0.875, maxCars: 20, newCars: null,
++  highSpeed: { topKmh: 360, dwellS: 60, turnaroundS: 180, ridersScale: 0.875, maxCars: 20, newCars: null,
      runTrainKm: 5, runCarKm: 3.5, runFixed: 0, wearTrainKm: 0.5, carPrice: 3.75, fleet: 1, pick: true, holdsTrack: true,
-     accel: 0.8, stopAddsS: 212.03028549382725, perHour: 16.502546689303905,
+-    accel: 0.8, stopAddsS: 212.03028549382725, perHour: 16.502546689303905,
+-    averageKmh: { km: [27.432271540759167, 77.43038779861713, 164.7483078172553], mi: [23.50885521850875, 75.82398967636962, 161.94968752315185] } },
++    accel: 0.8, stopAddsS: 237.91923868312756, perHour: 15.211267605633802,
++    averageKmh: { km: [27.432271540759167, 77.43038779861713, 164.92326691800258], mi: [23.50885521850875, 75.82398967636962, 162.02181513784046] } },
+   tram: { topKmh: 75, dwellS: 30, turnaroundS: 120, ridersScale: 0.75, maxCars: 4, newCars: 2,
+     runTrainKm: 4, runCarKm: 2.5, runFixed: 0, wearTrainKm: 0.25, carPrice: 2, fleet: 4, pick: false, holdsTrack: true,
+     accel: 1, stopAddsS: 52.407407407407845, perHour: 38.00586510263929,
+@@ -47,10 +47,10 @@ export const TRAIN_TYPES = {
+     runTrainKm: 2, runCarKm: 2.5, runFixed: 0, wearTrainKm: 0.5, carPrice: 3, fleet: 8, pick: false, holdsTrack: true,
+     accel: 1, stopAddsS: 54.15123456790025, perHour: 33.63321799307958,
+     averageKmh: { km: [36.30817120622569, 64.48117640555034, 75.4597357227191], mi: [32.05812226783898, 64.0387013158875, 75.30750339210134] } },
+-  metro: { topKmh: 100, dwellS: 25, turnaroundS: 180, ridersScale: 1, maxCars: 12, newCars: null,
++  metro: { topKmh: 120, dwellS: 25, turnaroundS: 180, ridersScale: 1, maxCars: 12, newCars: null,
+     runTrainKm: 4, runCarKm: 3, runFixed: 0, wearTrainKm: 0.5, carPrice: 2.5, fleet: 0, pick: true, holdsTrack: true,
+-    accel: 1.2, stopAddsS: 53.85802469135797, perHour: 30.955414012738853,
+-    averageKmh: { km: [40.06319983513087, 76.96977695657912, 93.0403222590037], mi: [35.06230818570796, 76.34352677708485, 92.81025088941617] } },
++    accel: 1.2, stopAddsS: 60.87962962962956, perHour: 28.672566371681413,
++    averageKmh: { km: [40.07032644140183, 85.35675082327114, 108.9457092819615], mi: [35.06230818570796, 84.48797094783677, 108.58941027577885] } },
+   intercity: { topKmh: 160, dwellS: 60, turnaroundS: 180, ridersScale: 0.875, maxCars: 20, newCars: null,
+     runTrainKm: 4, runCarKm: 2.5, runFixed: 0, wearTrainKm: 0.5, carPrice: 2.5, fleet: 0, pick: true, holdsTrack: true,
+     accel: 0.9, stopAddsS: 119.02777777777828, perHour: 24.98714652956298,
 diff --git a/trainworld/app/src/game/types.ts b/trainworld/app/src/game/types.ts
 index aa2fc78..353b5a3 100644
 --- a/trainworld/app/src/game/types.ts
@@ -1752,7 +1837,7 @@ index aa2fc78..353b5a3 100644
 +  pats: { days: number; out: number[]; back: number[] }[];
 +}
 diff --git a/trainworld/app/src/game/ui.ts b/trainworld/app/src/game/ui.ts
-index f2048d5..99f3eb1 100644
+index f2048d5..312b3e9 100644
 --- a/trainworld/app/src/game/ui.ts
 +++ b/trainworld/app/src/game/ui.ts
 @@ -21,6 +21,7 @@ import { isLineShape, MODE_SHAPES, type LineShape, type ShapeMode } from "./line
@@ -1812,6 +1897,24 @@ index f2048d5..99f3eb1 100644
  /** T-1899: the line whose first stops are being picked, from New line until its stop editing ends: its clicks pick
   * high-speed or ordinary trains by the track and prefer stations no trains stop at. Null once the player sets the type by hand. */
  export const newLine = signal<{ line: number } | null>(null);
+@@ -700,7 +716,7 @@ export const snapRoads = signal(saved.build?.roads === true && saved.build?.snap
+ export const snapBeside = signal(saved.build?.beside === true && saved.build?.snap !== true);
+ /** T-817: the speed the track tool lays curves out for, km/h (`TrackApi::set_design_speed`): T-3121,
+  * any speed from DESIGN_MIN up, typed in or stepped through DESIGN_SPEEDS and every 100 past them. */
+-export const DESIGN_SPEEDS = [20, 40, 60, 80, 100, 120, 140, 160, 200, 250, 320] as const;
++export const DESIGN_SPEEDS = [20, 40, 60, 80, 100, 120, 140, 160, 200, 250, 320, 360] as const; // MOD: and high-speed track's 360
+ const LISTED: readonly number[] = DESIGN_SPEEDS;
+ const LAST_LISTED = LISTED[LISTED.length - 1];
+ export const isSpeedStep = (kmh: number): boolean => LISTED.includes(kmh) || (kmh > LAST_LISTED && kmh % 100 === 0);
+@@ -717,7 +733,7 @@ export const DESIGN_MIN = 20;
+ // a guard on the numbers, far past any speed a player means (`DESIGN_GUARD_KMH` in the sim)
+ export const DESIGN_GUARD = 1_000_000;
+ // a flyover's legs grow with its speed
+-export const FLYOVER_MAX = 320;
++export const FLYOVER_MAX = 360; // MOD: (upstream 320)
+ export type DesignSpeed = number;
+ export const clampDesign = (kmh: number, max: number): number => (Number.isFinite(kmh) ? Math.round(Math.max(DESIGN_MIN, Math.min(max, kmh)) * 1000) / 1000 : TRACK_SPECS.regular.vCapKmh);
+ const designKind = (row: typeof initial) => row.look === "tram" ? TRACK_SPECS.tram : row.kind;
 @@ -884,3 +900,6 @@ effect(() => {
      /* storage blocked */
    }
@@ -3994,6 +4097,28 @@ index 3cf646a..741ef3d 100644
        else if (t === "track" && this.start) this.reset();
        else if (t === "station" && freeStarted()) {
          freeCancel(this);
+diff --git a/trainworld/app/src/map/trackTagRows.ts b/trainworld/app/src/map/trackTagRows.ts
+index e781161..8eef24e 100644
+--- a/trainworld/app/src/map/trackTagRows.ts
++++ b/trainworld/app/src/map/trackTagRows.ts
+@@ -311,7 +311,7 @@ export function placementTag(pv: PreviewAnswer, level: number, share: TrackSpec)
+     out.push(why);
+   }
+   const nv = pv.verts.length / 4;
+-  // the preview's limits already carry the track type's cap (T-995: high-speed track's is 320)
++  // the preview's limits already carry the track type's cap (T-995: high-speed track's is 360)
+   let top = Infinity;
+   if (pv.speeds?.length) {
+     for (const v of pv.speeds) if (v >= 0) top = Math.min(top, v);
+@@ -335,7 +335,7 @@ const GENTLE_M = 5000;
+ const MAX_CURVE_LABELS = 300;
+ 
+ /** Whether a curve of `radius` m (0: none) with speed limit `kmh` is labelled. T-1898: a wide curve
+- * is labelled up to the track speed, with the original 320 km/h range on slower track. */
++ * is labelled up to the track speed, with high-speed track's range on slower track. */
+ export function curveLabelled(radius: number, kmh: number, top: number): boolean {
+   return radius > 0 && (radius < GENTLE_M || (kmh > 160.5 && kmh < Math.max(TRACK_SPECS.highSpeed.vCapKmh, top) - 0.5));
+ }
 diff --git a/trainworld/app/src/map/trainGuard.ts b/trainworld/app/src/map/trainGuard.ts
 index e99c33a..2b1635b 100644
 --- a/trainworld/app/src/map/trainGuard.ts
@@ -11000,6 +11125,18 @@ index ec31dfc..c47b8e8 100644
      }
  
      pub(super) fn near_pairs(&self, stations: &[u32], only: Option<&std::collections::BTreeSet<u32>>) -> Vec<[u32; 2]> {
+diff --git a/trainworld/sim/src/track/mod.rs b/trainworld/sim/src/track/mod.rs
+index 69c67db..be60881 100644
+--- a/trainworld/sim/src/track/mod.rs
++++ b/trainworld/sim/src/track/mod.rs
+@@ -91,6 +91,7 @@ pub mod perdir;
+ pub mod places;
+ pub mod platgoal;
+ pub mod profile;
++mod quick;
+ pub mod related;
+ pub mod roads;
+ pub mod ring;
 diff --git a/trainworld/sim/src/track/net.rs b/trainworld/sim/src/track/net.rs
 index 597ebb7..b0d26d3 100644
 --- a/trainworld/sim/src/track/net.rs
@@ -11187,6 +11324,26 @@ index 597ebb7..b0d26d3 100644
 -pub(in crate::track) use turn_end::{EndStand, TurnNeed, TurnStart, TurnTry};
 +pub(in crate::track) use turn_end::{other_platform_slot, EndStand, TurnNeed, TurnStart, TurnTry};
  pub use move_plan::{MoveGroup, MovePlan, PlannedShape};
+diff --git a/trainworld/sim/src/track/net/aims.rs b/trainworld/sim/src/track/net/aims.rs
+index 2962aca..c0b6976 100644
+--- a/trainworld/sim/src/track/net/aims.rs
++++ b/trainworld/sim/src/track/net/aims.rs
+@@ -27,13 +27,13 @@ pub(super) struct SideTable {
+     pub(super) v_top: f64,
+     max_seed: f64,
+     /// Each state's time, and whether it is finished. One still waiting can be too dear, so only finished ones may be read.
+-    best: HashMap<(u32, u8), (f64, bool)>,
++    best: QuickMap<(u32, u8), (f64, bool)>,
+     open: BinaryHeap<std::cmp::Reverse<(u64, u32, u8, u64)>>,
+ }
+ 
+ impl SideTable {
+     fn new(net: &Network, from: StopNodes, to: &[Seed], turn: f64, v_top: f64) -> Self {
+-        let mut t = SideTable { from, turn, v_top, max_seed: 0.0, best: HashMap::new(), open: BinaryHeap::new() };
++        let mut t = SideTable { from, turn, v_top, max_seed: 0.0, best: QuickMap::default(), open: BinaryHeap::new() };
+         for &(n, by_side) in to {
+             for (s, time) in by_side.into_iter().enumerate() {
+                 t.max_seed = t.max_seed.max(time);
 diff --git a/trainworld/sim/src/track/net/append.rs b/trainworld/sim/src/track/net/append.rs
 index f5fc3cf..cbd949b 100644
 --- a/trainworld/sim/src/track/net/append.rs
@@ -11337,10 +11494,19 @@ index 0000000..575b7bc
 +    }
 +}
 diff --git a/trainworld/sim/src/track/net/cut_off.rs b/trainworld/sim/src/track/net/cut_off.rs
-index 67b6334..e6dd2da 100644
+index 67b6334..8bfc25e 100644
 --- a/trainworld/sim/src/track/net/cut_off.rs
 +++ b/trainworld/sim/src/track/net/cut_off.rs
-@@ -305,6 +305,7 @@ impl<'a> Pass<'a> {
+@@ -93,6 +93,8 @@ struct Asked<'b> {
+     /// A stop that can be a run's end lends its turnaround (`Lends`): trains may turn at any turn point on the way.
+     lends: bool,
+     with: Option<&'b Candidates>,
++    /// MOD (long lines): by no step that waits on something unbuilt (`trip_waits`).
++    built: bool,
+ }
+ 
+ impl<'a> Pass<'a> {
+@@ -305,6 +307,7 @@ impl<'a> Pass<'a> {
              aims: vec![],
              plats: HashMap::new(),
              run_through_s: 0.0,
@@ -11348,11 +11514,101 @@ index 67b6334..e6dd2da 100644
              shunt_m,
              room: RefCell::default(),
              xo_room: RefCell::default(),
+@@ -375,7 +378,8 @@ impl<'a> Pass<'a> {
+ 
+     fn stands_at(&self, stops: &[Stand], p: PathEntry) -> bool {
+         let n = self.net.path_nodes(p).1;
+-        stops.iter().any(|s| s.node == n && stand_at(self.net, s, p).is_some())
++        // MOD (long lines): no stop that waits, where only built track is asked about (`c.view` has none otherwise)
++        stops.iter().any(|s| s.node == n && stand_at(self.net, s, p).is_some()) && !self.net.waits_on_stop(self.c.view, p)
+     }
+ 
+     /// The stops here a train on `p` makes by crossing in behind their platform, each as the entry it leaves on, which it
+@@ -383,7 +387,8 @@ impl<'a> Pass<'a> {
+     fn crossed_in(&self, parts: &mut Successors, trip: &Asked, p: PathEntry, off: &Candidates) -> (Vec<Round>, Vec<At>) {
+         let n = self.net.path_nodes(p).1;
+         let mut leaves = |stops: &[Stand]| -> Vec<At> {
+-            stops.iter().filter(|s| s.node == n).flat_map(|s| self.crossing_in(parts, p, s, off)).map(|x| At::turned(self.net, x.0)).collect()
++            stops.iter().filter(|s| s.node == n).flat_map(|s| self.crossing_in(parts, p, s, off))
++                .filter(|x| !trip.built || !self.net.waits_on(self.c.line_view(), x.0)).map(|x| At::turned(self.net, x.0)).collect()
+         };
+         let (here, there) = (leaves(trip.here), leaves(trip.there));
+         (here.into_iter().map(|at| (at, there.contains(&at))).collect(), there)
+@@ -451,12 +456,18 @@ impl<'a> Pass<'a> {
+         let turns = stands || self.net.turn_end(self.net.path_nodes(p).1) || (trip.lends && self.net.turn_point(p));
+         let mut successors = self.successors.borrow_mut();
+         let parts = successors.entry(p).or_default();
++        // (how far in a shunt goes is each trip's own, so only its first piece is sure: the one it comes back by)
++        let waits = |x: &Onward| if matches!(x.leaves, Leaves::Beyond(..)) { self.net.waits_on(self.c.line_view(), x.q) } else { x.past };
+         for x in self.next(parts, at, turns.then_some(0.0), with.map(|off| (true, off)), (!stands).then_some((0, 0.0))) {
+-            self.arrive(trip, walk, dead, x.at(), been);
++            if !(trip.built && waits(&x)) {
++                self.arrive(trip, walk, dead, x.at(), been);
++            }
+         }
+         if let Some(off) = with.filter(|_| !stands) {
+             for to in self.over_cands(parts, at, off) {
+-                self.arrive(trip, walk, dead, to, been);
++                if !(trip.built && self.net.waits_on(self.c.line_view(), to.p)) {
++                    self.arrive(trip, walk, dead, to, been);
++                }
+             }
+             let (here, there) = if at.way.single().is_some() { self.crossed_in(parts, trip, p, off) } else { Default::default() };
+             for to in there {
+@@ -510,6 +521,21 @@ impl Network {
+     /// of `with`. A pinned stop is made only at its platform, any other wherever its station has one.
+     /// The place isn't known, so whatever depends on it is taken at its loosest, and it only errs towards false.
+     pub fn cut_off(&self, d: &LineData, stop: &RunStop, with: Option<&Candidates>) -> bool {
++        self.cut_off_in(d, stop, with, None)
++    }
++
++    /// MOD (long lines): proof that every round trip of line `d` with the new stop `stop` waits on something unbuilt, wherever in
++    /// its order it goes: built track goes first for it in any of its places (`EditFrom::see`), and what waits left out, it is
++    /// `cut_off`.
++    pub(in crate::track) fn trip_waits(&self, d: &LineData, stop: &RunStop, from: &EditFrom) -> bool {
++        // (asked of every station its stops may be made at, as each place picks its own)
++        let stands = self.with_mates(&[self.stop_stations(d), vec![stop.node]].concat());
++        let picked = d.circuit.runs().iter().flatten().chain([stop]).all(|s| !s.is_pinned() || s.any_place(|p| self.place_built(s.node, p)));
++        from.running && picked && self.picks_built(&Default::default(), &stands, &d.circuit, &from.own)
++            && self.cut_off_in(d, stop, Some(&Candidates::default()), Some(LineView { pick: d.pick, view: View::of_built(true), own: [&from.own, &[]] }))
++    }
++
++    fn cut_off_in(&self, d: &LineData, stop: &RunStop, with: Option<&Candidates>, built: Option<LineView>) -> bool {
+         let stands = |nodes: Vec<u32>| nodes.into_iter().map(|n| RunStop::auto(n).stand()).collect::<Vec<_>>();
+         let here = if stop.is_pinned() { vec![stop.stand()] } else { stands(self.with_mates(&[stop.node])) };
+         let there = stands(self.stop_stations(d));
+@@ -528,8 +554,8 @@ impl Network {
+             lap: LapMode::Either,
+             no_partway: false,
+             is_exact: false,
+-            view: View::Planned,
+-            own: [&[], &[]],
++            view: built.map_or(View::Planned, |v| v.view),
++            own: built.map_or([&[], &[]], |v| v.own),
+         };
+         let pass = Pass::bare(self, &c, self.shunt_m(&[&own, &others]));
+         // Only a run's end lends (`Lends`): with the new stop in, that is the new stop or an end the line has now, and each
+@@ -537,6 +563,6 @@ impl Network {
+         let run_ends = d.circuit.runs().iter().flat_map(|r| [r.first(), r.last()]).flatten().flat_map(|s| [s.node, s.serves]);
+         let ends: Vec<u32> = run_ends.chain([d.stops.first(), d.stops.last()].into_iter().flatten().copied()).chain([stop.node]).collect();
+         let lends = self.with_mates(&ends).into_iter().any(|n| self.turnless(n));
+-        !pass.comes_round(&Asked { here: &here, there: &there, lends, with })
++        !pass.comes_round(&Asked { here: &here, there: &there, lends, with, built: built.is_some() })
+     }
+ }
 diff --git a/trainworld/sim/src/track/net/cycle.rs b/trainworld/sim/src/track/net/cycle.rs
-index d21573f..f3971e4 100644
+index d21573f..2ce9330 100644
 --- a/trainworld/sim/src/track/net/cycle.rs
 +++ b/trainworld/sim/src/track/net/cycle.rs
-@@ -50,6 +50,8 @@ mod aims;
+@@ -36,6 +36,7 @@ use crate::track::compile::TrackId;
+ use crate::track::shunt::{FarTurn, LapBan};
+ use crate::track::runs::{hop_targets, run_stands, run_visits, serve_walk, stand_at, Stand, Visits};
+ use crate::track::platgoal::{Aim, PlatUses};
++use crate::track::quick::QuickMap;
+ use crate::track::stubturn::{Passed, Way};
+ use crate::track::vias::HopVia;
+ use std::cell::RefCell;
+@@ -50,6 +51,8 @@ mod aims;
  mod opposed;
  #[path = "cut_off.rs"]
  mod cut_off;
@@ -11361,7 +11617,7 @@ index d21573f..f3971e4 100644
  #[path = "labels.rs"]
  mod labels;
  use cut_off::At;
-@@ -233,7 +235,7 @@ impl CycleInput {
+@@ -233,7 +236,7 @@ impl CycleInput {
          let vias = [0, 1].map(|r| net.cycle_vias(&runs[r], &d.circuit, r));
          let exact = [d.circuit.runs()[0].clone(), ex1];
          // (an edit not laid yet can still list in `d.stops` those it had before)
@@ -11370,7 +11626,7 @@ index d21573f..f3971e4 100644
          let kind = net.run_type([&stops, &nodes], d.pick);
          Some(CycleInput {
              vias,
-@@ -491,7 +493,7 @@ fn append_layers(net: &Network, c: &CycleRuns, r: usize, prefs: bool, circle: bo
+@@ -491,7 +494,7 @@ fn append_layers(net: &Network, c: &CycleRuns, r: usize, prefs: bool, circle: bo
          let at = RunStop::arrival(c.exact[r], i).filter(|rs| rs.node == stand.node);
          let stand = at.map_or(stand, RunStop::lit_stand);
          let pref = at.filter(|rs| prefs && !rs.picked() && rs.side < 2).map(|rs| (rs.side, rs.place));
@@ -11379,7 +11635,7 @@ index d21573f..f3971e4 100644
      }
  }
  
-@@ -651,6 +653,17 @@ const RUN_THROUGH_LAYING_S: f64 = 0.002;
+@@ -651,6 +654,17 @@ const RUN_THROUGH_LAYING_S: f64 = 0.002;
  const STAND_IN_TIE_S: f64 = 0.01;
  /// A turnout's branch side is slower, though a piece has one running time.
  const BEND_TIE_S: f64 = 1e-8;
@@ -11397,7 +11653,7 @@ index d21573f..f3971e4 100644
  
  impl CycleRuns<'_> {
      fn slot_ties(&self) -> f64 {
-@@ -660,7 +673,7 @@ impl CycleRuns<'_> {
+@@ -660,7 +674,7 @@ impl CycleRuns<'_> {
  
      /// The search bound that keeps every trip able to tie one of `limit` real seconds.
      pub(crate) fn search_ub(&self, limit: f64) -> f64 {
@@ -11406,7 +11662,7 @@ index d21573f..f3971e4 100644
      }
  
      #[cfg(test)]
-@@ -674,7 +687,7 @@ impl CycleRuns<'_> {
+@@ -674,7 +688,7 @@ impl CycleRuns<'_> {
  
      #[cfg(test)]
      pub(crate) fn assert_price(&self, router: f64, stored: f64, slot: Option<usize>) {
@@ -11415,7 +11671,7 @@ index d21573f..f3971e4 100644
          // The search adds entry and turn times in a different order from the finished path.
          assert!((-1e-9..=ties).contains(&(router - stored)),
              "line {:?}, slot {slot:?}, router {router}, stored {stored}, ties {ties}, stops {:?}", self.line, self.runs);
-@@ -690,6 +703,8 @@ enum Layer {
+@@ -690,6 +704,8 @@ enum Layer {
          stand: Stand,
          pref: Option<(u8, Option<u8>)>,
          turns: bool,
@@ -11424,7 +11680,7 @@ index d21573f..f3971e4 100644
      },
      Via(HopVia),
  }
-@@ -798,6 +813,8 @@ struct Pass<'a> {
+@@ -798,6 +814,8 @@ struct Pass<'a> {
      plats: HashMap<u32, Rc<PlatUses>>,
      /// What an Auto stop at a platform more lines run through than another costs this search, s.
      run_through_s: f64,
@@ -11433,7 +11689,16 @@ index d21573f..f3971e4 100644
      /// How far in a shunt reverses (`Network::shunt_m`).
      shunt_m: f64,
      /// Each piece's corridor length, m (`corridor_run`), asked once.
-@@ -836,7 +853,7 @@ impl<'a> Pass<'a> {
+@@ -810,7 +828,7 @@ struct Pass<'a> {
+     turns: Vec<CandTurn>,
+     /// Each `(node, piece end there, slots)`'s room for a crossover ending at the node, m (`join_room`), asked once.
+     join_room: RefCell<HashMap<(u32, u32, [usize; 2]), f64>>,
+-    successors: RefCell<HashMap<PathEntry, Successors>>,
++    successors: RefCell<QuickMap<PathEntry, Successors>>,
+     /// The most labels one `search` may hold (`CYCLE_SETTLE_MAX`), and how many the last one held.
+     cap: usize,
+     labelled: usize,
+@@ -836,7 +854,7 @@ impl<'a> Pass<'a> {
      /// reverse `shunt_m` in.
      #[allow(clippy::too_many_arguments)]
      fn new(net: &'a Network, c: &'a CycleRuns<'a>, cap: usize, shunt_m: f64, prefs: bool, any_room: bool, circle: bool, mirror: &[LapBan], fixed: &[Candidate], bounds: &mut HopBounds) -> Option<Pass<'a>> {
@@ -11442,7 +11707,7 @@ index d21573f..f3971e4 100644
          let plats = bounds.plats_of(net, &layers);
          let first_stop = layers.iter().position(|l| matches!(l, Layer::Stop { .. }))?;
          let last_stretch = layers.iter().enumerate().rev().filter(|(_, l)| matches!(l, Layer::Stop { .. })).nth(1).map_or(0, |(k, _)| k + 1);
-@@ -866,6 +883,7 @@ impl<'a> Pass<'a> {
+@@ -866,6 +884,7 @@ impl<'a> Pass<'a> {
              aims,
              plats,
              run_through_s: if prefs { UNAIMED_S } else { RUN_THROUGH_LAYING_S },
@@ -11450,7 +11715,7 @@ index d21573f..f3971e4 100644
              cap,
              any_room,
              ..Pass::bare(net, c, shunt_m)
-@@ -1004,10 +1022,11 @@ impl<'a> Pass<'a> {
+@@ -1004,10 +1023,11 @@ impl<'a> Pass<'a> {
          let mut shunts = Vec::new();
          let stop_node = self.net.path_nodes(st).1;
          let at_own_stop = self.c.runs[0].contains(&stop_node) || self.c.runs[1].contains(&stop_node);
@@ -11463,7 +11728,7 @@ index d21573f..f3971e4 100644
                  StepKind::Turn | StepKind::Stub { rev: true, .. } => out.push(on(Leaves::Back, s.time_s, turn_s.unwrap())),
                  StepKind::ShuntOut => out.push(on(Leaves::Through, s.time_s, 0.0)),
                  StepKind::Stub { slow_s, .. } => {
-@@ -1059,7 +1078,7 @@ impl<'a> Pass<'a> {
+@@ -1059,7 +1079,7 @@ impl<'a> Pass<'a> {
      /// lines run through than another. Which one fewest stop at counts only where the stop has no platform yet, or
      /// lines would swap as others come and go.
      fn stops(&self, st: PathEntry, layer: Layer) -> Option<f64> {
@@ -11472,7 +11737,7 @@ index d21573f..f3971e4 100644
          let (arr, side, place) = stand_at(self.net, &stand, st)?;
          let Stand { node, serves, .. } = stand;
          if stand.fixed() {
-@@ -1068,7 +1087,7 @@ impl<'a> Pass<'a> {
+@@ -1068,7 +1088,7 @@ impl<'a> Pass<'a> {
          let matches_pref = pref.is_none_or(|(pr_s, pr_pl)| side == pr_s && pr_pl.is_none_or(|pl| place.is_none_or(|x| x == pl)));
          let own_station = serves != node && arr == serves;
          let moves = !matches_pref && !own_station;
@@ -11481,6 +11746,60 @@ index d21573f..f3971e4 100644
              Aim::RunThrough => self.run_through_s,
              Aim::Other if !moves && pref.is_none_or(|p| p.1.is_none()) => UNAIMED_S,
              _ => 0.0,
+@@ -1132,22 +1152,19 @@ impl<'a> Pass<'a> {
+         self.reached = SearchEnd::default();
+         let net = self.net;
+         let mut labels = Labels::default();
+-        let mut best_at: HashMap<State, usize> = HashMap::new();
+         let mut heap = BinaryHeap::new();
+         let cut = std::cell::Cell::new(false);
+         let mut met_blueprint = false;
+         let too_long = |f: f64, charged: f64| f - if prepaid.is_empty() { charged } else { 0.0 } >= ub;
+-        let push = |labels: &mut Labels, heap: &mut BinaryHeap<Heap>, best_at: &mut HashMap<State, usize>, l: Label, cand: Option<(Candidate, f64)>, f: f64| {
++        let push = |labels: &mut Labels, heap: &mut BinaryHeap<Heap>, l: Label, cand: Option<(Candidate, f64)>, f: f64| {
+             if too_long(f, l.charged) {
+                 cut.set(true);
+                 return;
+             }
+-            if best_at.get(&l.st).is_some_and(|&i| (labels[i].past, labels[i].cost, labels[i].lays) <= (l.past, l.cost, l.lays)) {
+-                return;
++            let (queued, rank) = (Heap(l.past, f, l.st.p.app_order(), l.st.k, labels.len()), (l.past, l.cost, l.lays));
++            if labels.reach(l, cand, |old| (old.past, old.cost, old.lays) <= rank) {
++                heap.push(queued);
+             }
+-            best_at.insert(l.st, labels.len());
+-            heap.push(Heap(l.past, f, l.st.p.app_order(), l.st.k, labels.len()));
+-            labels.push(l, cand);
+         };
+         // Where a run turns past its first stop, its trains stand there again on the way back (`own_platform_again`).
+         let stands_again = !self.circle && !self.c.is_exact;
+@@ -1159,7 +1176,7 @@ impl<'a> Pass<'a> {
+             let past = net.waits_on(self.c.line_view(), p);
+             met_blueprint |= past;
+             let home = if stands_again { net.home_side(p) } else { None };
+-            push(&mut labels, &mut heap, &mut best_at, Label { cost, charged: 0.0, past, st, prev: None, cand: None, lays: false, m: net.entry_len(p), s: cost, turned: false, home }, None, cost + self.rest(&st));
++            push(&mut labels, &mut heap, Label { cost, charged: 0.0, past, st, prev: None, cand: None, lays: false, m: net.entry_len(p), s: cost, turned: false, outdone: false, home }, None, cost + self.rest(&st));
+         }
+         let mut best: Option<((bool, f64, bool, u16), usize, Option<(Candidate, f64)>)> = None;
+         // The labels a way on from was dropped for how it got there, which `State` doesn't hold.
+@@ -1171,7 +1188,7 @@ impl<'a> Pass<'a> {
+                 break;
+             }
+             let (cost, st) = (labels[i].cost, labels[i].st);
+-            if best_at[&st] != i {
++            if labels[i].outdone {
+                 continue;
+             }
+             if best.as_ref().is_some_and(|&((bpast, price, ..), ..)| (hpast, f) > (bpast, price)) {
+@@ -1354,7 +1371,7 @@ impl<'a> Pass<'a> {
+                 if let Some(here) = rest_here {
+                     assert!(here <= c2 - cost + rest + 1e-5, "estimate {here} over a step of {} and {rest} on line {:?}, layer {ku} to {k2}", c2 - cost, self.c.line);
+                 }
+-                push(&mut labels, &mut heap, &mut best_at, Label { cost: c2, charged, past, st: st2, prev: Some(Slot::of(i)), cand: None, lays, m: leg.m, s: leg.s, turned: leg.turned, home }, cand, c2 + rest);
++                push(&mut labels, &mut heap, Label { cost: c2, charged, past, st: st2, prev: Some(Slot::of(i)), cand: None, lays, m: leg.m, s: leg.s, turned: leg.turned, outdone: false, home }, cand, c2 + rest);
+             }
+         }
+         self.labelled = labels.len();
 diff --git a/trainworld/sim/src/track/net/cycle_tests.rs b/trainworld/sim/src/track/net/cycle_tests.rs
 index d81ec88..a41e0ac 100644
 --- a/trainworld/sim/src/track/net/cycle_tests.rs
@@ -11526,7 +11845,7 @@ index 9d2bcdf..d799e96 100644
              let mut lines: Vec<u32> = t.lines.clone();
              lines.extend_from_slice(&t.backs);
 diff --git a/trainworld/sim/src/track/net/edit.rs b/trainworld/sim/src/track/net/edit.rs
-index 20b1b74..5550417 100644
+index 20b1b74..a2e57b5 100644
 --- a/trainworld/sim/src/track/net/edit.rs
 +++ b/trainworld/sim/src/track/net/edit.rs
 @@ -49,8 +49,8 @@ impl LineData {
@@ -11540,6 +11859,15 @@ index 20b1b74..5550417 100644
          } = self;
          self.day = 0;
          (running || net.line_constructed(id)).then_some(self)
+@@ -312,7 +312,7 @@ impl Network {
+             lim => cap.min(lim as f64 / 3.6),
+         }
+     }
+-    /// The speed limit of an edge's tracks of `kind` without the player's, m/s: 320 km/h on
++    /// The speed limit of an edge's tracks of `kind` without the player's, m/s: 360 km/h on
+     /// high-speed track, 160 on other rail, the tram kinds' own (T-817); a drawn crossover's S under it (`s_cap`).
+     pub fn v_kind_cap(&self, e: u32, kind: TrackKind) -> f64 {
+         self.v_kind_cap_on(e, kind, self.edge_vert(e))
 @@ -585,6 +585,7 @@ impl Network {
              if d.bus.is_none() && d.ferry.is_none() {
                  // Populate `runs` via `autofill` if a legacy test/builder sets `stops` without touching `runs`.
@@ -11651,6 +11979,77 @@ index eb11e24..2d062ad 100644
              if gone.is_empty() {
                  return held_gone;
              }
+diff --git a/trainworld/sim/src/track/net/labels.rs b/trainworld/sim/src/track/net/labels.rs
+index af664f5..ac2fc65 100644
+--- a/trainworld/sim/src/track/net/labels.rs
++++ b/trainworld/sim/src/track/net/labels.rs
+@@ -2,6 +2,8 @@
+ //! of them, and WASM memory never shrinks, so their sizes are held at the end of this file.
+ 
+ use super::*;
++use crate::track::quick::{Parts, Places, QuickHasher};
++use std::hash::{Hash, Hasher};
+ use std::num::NonZeroU32;
+ 
+ /// Different starts at the same entry still need different closing moves. `bare` is the way back out of the last turn on
+@@ -64,6 +66,7 @@ impl Slot {
+ /// A state reached at `cost` from label `prev`, over the candidate at `cand` where the step crossed one (`Labels::push`
+ /// puts it there). `home` is its run's first stop (`home_side`) while its train would stand there again. `charged` is
+ /// what of `cost` new crossovers are charged. `m`, `s` and `turned` are its `leg`, apart so that the flags share a word.
++/// MOD (long lines): `outdone` where a later label of the same state took its place (`Labels::reach`).
+ pub(super) struct Label {
+     pub cost: f64,
+     pub charged: f64,
+@@ -75,6 +78,7 @@ pub(super) struct Label {
+     pub m: f64,
+     pub s: f64,
+     pub turned: bool,
++    pub outdone: bool,
+     pub home: Option<(u32, u8)>,
+ }
+ 
+@@ -90,10 +94,12 @@ impl Label {
+ 
+ /// A search's labels in the order it reached them, and the candidates (each with its `laying_s`) the few that cross one
+ /// point to.
++/// MOD (long lines): in parts, and with where the newest label of each state is, not with a map that holds the states again.
+ #[derive(Default)]
+ pub(super) struct Labels {
+-    list: Vec<Label>,
+-    cands: Vec<(Candidate, f64)>,
++    list: Parts<Label>,
++    cands: Parts<(Candidate, f64)>,
++    newest: Places,
+ }
+ 
+ impl std::ops::Index<usize> for Labels {
+@@ -108,12 +114,25 @@ impl Labels {
+         self.list.len()
+     }
+ 
+-    pub fn push(&mut self, l: Label, cand: Option<(Candidate, f64)>) {
++    /// MOD (long lines): puts `l` in as the newest label of its state, unless the one there `keeps` its place.
++    pub fn reach(&mut self, l: Label, cand: Option<(Candidate, f64)>, keeps: impl FnOnce(&Label) -> bool) -> bool {
++        let mut hash = QuickHasher::default();
++        l.st.hash(&mut hash);
++        let list = &self.list;
++        let (place, held) = self.newest.find(hash.finish(), |i| list[i].st == l.st);
++        if let Some(i) = held {
++            if keeps(&self.list[i]) {
++                return false;
++            }
++            self.list[i].outdone = true;
++        }
++        self.newest.put(place, self.list.len());
+         let at = cand.map(|c| {
+             self.cands.push(c);
+             Slot::of(self.cands.len() - 1)
+         });
+         self.list.push(Label { cand: at, ..l });
++        true
+     }
+ 
+     pub fn cand(&self, i: usize) -> Option<(Candidate, f64)> {
 diff --git a/trainworld/sim/src/track/net/paths.rs b/trainworld/sim/src/track/net/paths.rs
 index ba8f475..c4af245 100644
 --- a/trainworld/sim/src/track/net/paths.rs
@@ -11994,7 +12393,7 @@ index 6b6181d..11ab583 100644
              node,
              at: sr.node_s[j],
 diff --git a/trainworld/sim/src/track/overtake/tests.rs b/trainworld/sim/src/track/overtake/tests.rs
-index f878ddd..5699780 100644
+index f878ddd..c876ec1 100644
 --- a/trainworld/sim/src/track/overtake/tests.rs
 +++ b/trainworld/sim/src/track/overtake/tests.rs
 @@ -5,7 +5,7 @@ use super::super::capacity::ResKind;
@@ -12006,7 +12405,19 @@ index f878ddd..5699780 100644
  use super::super::upgrades::{self, PASSING};
  use super::super::world::{Op, TrackWorld};
  use super::*;
-@@ -44,14 +44,16 @@ pub(crate) fn shinkansen_joined(join: bool) -> (TrackWorld, Vec<u32>, u32, u32)
+@@ -27,9 +27,10 @@ pub(crate) fn shinkansen_joined(join: bool) -> (TrackWorld, Vec<u32>, u32, u32)
+     if join {
+         track.insert(1, node(&mut w, 15_000.0, 0.0, 0));
+     }
++    // MOD: held to upstream's 320 km/h, whose times the overtaking tests were made with
+     for k in 0..track.len() - 1 {
+         let id = w.net.alloc_edge();
+-        w.apply(lay_piece(&w.net, id, EdgeData { a: track[k], b: track[k + 1], tracks: Tracks::new(2), pis: vec![], ramps: vec![], built: true, off: false, kind: crate::track::params::TrackKind::HighSpeed, sep: false, day: 0, limit: 0, ramp: 0, bundle: Default::default(), shift: Default::default() })).unwrap();
++        w.apply(lay_piece(&w.net, id, EdgeData { a: track[k], b: track[k + 1], tracks: Tracks::new(2), pis: vec![], ramps: vec![], built: true, off: false, kind: crate::track::params::TrackKind::HighSpeed, sep: false, day: 0, limit: 320, ramp: 0, bundle: Default::default(), shift: Default::default() })).unwrap();
+     }
+     let branch = join.then(|| {
+         // (`y_junction`'s branch shape)
+@@ -44,14 +45,16 @@ pub(crate) fn shinkansen_joined(join: bool) -> (TrackWorld, Vec<u32>, u32, u32)
      let fast =|w: &mut TrackWorld, l: u32| {
          let mut d = w.net.line_data(l).unwrap();
          d.pick = crate::track::params::TrainType::HighSpeed;
@@ -12026,7 +12437,7 @@ index f878ddd..5699780 100644
      }
      (w, n, local, express)
  }
-@@ -1136,3 +1138,122 @@ fn t7404_locals_keep_off_the_express_track() {
+@@ -1136,3 +1139,122 @@ fn t7404_locals_keep_off_the_express_track() {
          }
      }
  }
@@ -12150,18 +12561,37 @@ index f878ddd..5699780 100644
 +    }
 +}
 diff --git a/trainworld/sim/src/track/params.rs b/trainworld/sim/src/track/params.rs
-index 3566e40..c0bd053 100644
+index 3566e40..cdb36ce 100644
 --- a/trainworld/sim/src/track/params.rs
 +++ b/trainworld/sim/src/track/params.rs
-@@ -18,7 +18,7 @@ pub const V_TOP: f64 = 160.0 / 3.6;
+@@ -16,15 +16,15 @@ pub const TRACE_MIN_RADIUS: f64 = 100.0;
+ /// The cap on track other than high speed, m/s (160 km/h).
+ pub const V_TOP: f64 = 160.0 / 3.6;
  /// The cap on high-speed track, m/s (T-817).
- pub const V_HSR: f64 = 320.0 / 3.6;
+-pub const V_HSR: f64 = 320.0 / 3.6;
++pub const V_HSR: f64 = 360.0 / 3.6; // MOD: 360 km/h (upstream 320)
  /// The lowest speed limit the player can put on a piece of track, km/h (T-3405), as on a line (T-2987).
 -pub const EDGE_LIMIT_MIN: u16 = 40;
 +pub const EDGE_LIMIT_MIN: u16 = 20; // MOD: 20 km/h at the least (upstream 40)
  /// Auto radius cap: the smallest whole-metre radius that already allows V_TOP
  /// (ceil(44.44² / 1.1) = 1,796 m; T-008 rounds it to 1,800).
  pub const R_CAP: f64 = 1796.0;
+ /// Design speeds the drawing tool offers, km/h (T-817): the auto radius of track it draws is
+ /// capped at `design_radius` of the one chosen. 160 is `R_CAP`.
+-pub const DESIGN_SPEEDS: [f64; 4] = [160.0, 200.0, 250.0, 320.0];
++pub const DESIGN_SPEEDS: [f64; 5] = [160.0, 200.0, 250.0, 320.0, 360.0]; // MOD: and high-speed track's 360
+ /// T-3121: the lowest design speed the drawing tool takes, km/h: its radius (29 m) is over rail's
+ /// smallest.
+ pub const DESIGN_MIN_KMH: f64 = 20.0;
+@@ -36,7 +36,7 @@ pub const DESIGN_GUARD_KMH: f64 = 1_000_000.0;
+ pub const FLYOVER_KMH: f64 = 80.0;
+ 
+ /// The smallest whole-metre radius that allows `kmh`: 1,796 m at 160, 2,806 at 200, 4,385 at 250,
+-/// 7,183 at 320.
++/// 7,183 at 320, 9,091 at 360.
+ pub fn design_radius(kmh: f64) -> f64 {
+     ((kmh / 3.6).powi(2) / A_LAT).ceil()
+ }
 @@ -88,7 +88,7 @@ pub const S_LEAST_V: f64 = 40.0 / 3.6;
  /// pitch, not the ~170 m 160 km/h would take). Drawn crossovers keep the length the player draws.
  pub const AUTO_XO_V: f64 = 55.0 / 3.6;
@@ -12171,15 +12601,69 @@ index 3566e40..c0bd053 100644
  pub const WRONG_WAY_V: f64 = 40.0 / 3.6;
  /// Base length of a new end ease, m.
  pub const EASE_M: f64 = 80.0;
+@@ -132,7 +132,7 @@ pub const MAX_GRADE: f64 = 0.04;
+ /// default stored as 0 off high-speed track.
+ pub const RAMP_PER_LEVEL: f64 = LEVEL_H / MAX_GRADE;
+ /// T-3027 (Anita, 2026-11-20): a ramp's speed limit, km/h per metre of ramp per level, so 200 m a
+-/// level is 160 and 400 m is 320. The lie: real ramps this short would need vertical curves good
++/// level is 160, 400 m is 320 and 450 m is 360. The lie: real ramps this short would need vertical curves good
+ /// for about 65 km/h at 200 m (DECISIONS.md).
+ pub const RAMP_KMH_PER_M: f64 = 0.8;
+ /// T-3027, T-6484: the shortest ramp per level where there is no room for a longer one, m: 120 m
+@@ -145,7 +145,7 @@ pub const RAMP_AIM_FLOOR: f64 = 160.0;
+ pub const TRAM_RAMP_AIM_FLOOR: f64 = 100.0;
+ 
+ /// T-3027: the ramp per level the drawing tool aims for at a target of `kmh`, m: the length whose
+-/// speed limit is that target (400 m at 320), never under `floor`.
++/// speed limit is that target (400 m at 320, 450 m at 360), never under `floor`.
+ pub fn ramp_for(kmh: f64, floor: f64) -> u16 {
+     (kmh / RAMP_KMH_PER_M - 1e-9).ceil().max(floor).min(u16::MAX as f64) as u16
+ }
+@@ -535,7 +535,7 @@ const HIGH_SPEED_TRACK: TrackSpec = TrackSpec {
+     family: 0,
+     join_group: 0,
+     lowest_level: Lv::MIN,
+-    v_cap_kmh: 320.0,
++    v_cap_kmh: 360.0, // MOD: (upstream 320)
+     min_radius: HSR_MIN_RADIUS,
+     corner_radius: None,
+     ring: false,
+@@ -797,7 +797,7 @@ impl TrackKind {
+     pub fn trace_radii(self) -> (f64, f64) {
+         match self {
+             TrackKind::Tram | TrackKind::StreetTram => (self.spec().min_radius, design_radius(TRAM_V_CAP_KMH)),
+-            TrackKind::HighSpeed => (TRACE_MIN_RADIUS, design_radius(320.0)),
++            TrackKind::HighSpeed => (TRACE_MIN_RADIUS, design_radius(self.spec().v_cap_kmh)),
+             _ => (TRACE_MIN_RADIUS, R_CAP),
+         }
+     }
 @@ -885,8 +885,9 @@ pub struct TrainSpec {
  }
  
  // tools/wiki_build.py reads these rows: one field a line, none from another row
-+// MOD: a Train's top speed stays 160 km/h (upstream 140 since v0.6)
++// MOD: top speeds: a Train's stays 160 km/h (upstream 140 since v0.6), high-speed trains run 360 (320) and a Metro 120 (100)
  const TRAIN: TrainSpec = TrainSpec {
 -    top_kmh: 140.0,
 +    top_kmh: 160.0,
      accel: 1.0,
+     brake: BRAKE,
+     pull: TRAIN_PULL,
+@@ -904,7 +905,7 @@ const TRAIN: TrainSpec = TrainSpec {
+     fleet: 0,
+ };
+ const HIGH_SPEED: TrainSpec = TrainSpec {
+-    top_kmh: 320.0,
++    top_kmh: 360.0,
+     accel: 0.8,
+     brake: BRAKE,
+     pull: TRAIN_PULL,
+@@ -958,7 +959,7 @@ const MONORAIL: TrainSpec = TrainSpec {
+     fleet: 8,
+ };
+ const METRO: TrainSpec = TrainSpec {
+-    top_kmh: 100.0,
++    top_kmh: 120.0,
+     accel: 1.2,
      brake: BRAKE,
      pull: TRAIN_PULL,
 @@ -1167,6 +1168,9 @@ pub const SECTION_BASE_S: f64 = 70.0;
@@ -12192,6 +12676,15 @@ index 3566e40..c0bd053 100644
  pub const PLATFORM_MARGIN_S: f64 = 60.0;
  pub const PASSING_S: f64 = 40.0;
  pub const TERMINUS_MARGIN_S: f64 = 60.0;
+@@ -1469,7 +1473,7 @@ mod kind_tests {
+ 
+         assert_eq!(TrackKind::Tram.trace_radii(), (15.0, design_radius(TRAM_V_CAP_KMH)));
+         assert_eq!(TrackKind::Regular.trace_radii(), (TRACE_MIN_RADIUS, R_CAP));
+-        assert_eq!(TrackKind::HighSpeed.trace_radii(), (TRACE_MIN_RADIUS, design_radius(320.0)));
++        assert_eq!(TrackKind::HighSpeed.trace_radii(), (TRACE_MIN_RADIUS, design_radius(360.0)));
+ 
+         assert_eq!(TrainType::Tram.line_cars(2), 2);
+         assert_eq!(TrainType::Tram.line_cars(8), 4);
 diff --git a/trainworld/sim/src/track/perdir.rs b/trainworld/sim/src/track/perdir.rs
 index e3eccb9..4ff497c 100644
 --- a/trainworld/sim/src/track/perdir.rs
@@ -12492,6 +12985,262 @@ index 80962d6..ae79293 100644
          };
          let here = rank((place, self.running_rank(p)));
          match ways.iter().map(|&w| rank(w)).min() {
+diff --git a/trainworld/sim/src/track/profile.rs b/trainworld/sim/src/track/profile.rs
+index b5ad0ed..2d0d2c4 100644
+--- a/trainworld/sim/src/track/profile.rs
++++ b/trainworld/sim/src/track/profile.rs
+@@ -1039,15 +1039,15 @@ mod tests {
+     fn high_speed_acceleration_takes_the_third_band() {
+         let motion = Motion { accel: 1.0, ..TrainType::HighSpeed.spec().motion() };
+         let p = run(&[[0.0, V_HSR]], &[0.0, 60000.0], &[], &[0.0, 0.0], &[], motion);
+-        // 0-60 at 1.0, 60-200 at 0.5, 200-320 at 0.3 (notes/T-817.md): 206 s and 10.97 km
++        // 0-60 at 1.0, 60-200 at 0.5, 200-360 at 0.3 (notes/T-817.md; MOD: upstream to 320): 243 s and 14.47 km
+         let (v1, v2, v3) = (ACCEL_SWITCH_V, ACCEL_TOP_V, V_HSR);
+         let d = v1 * v1 / 2.0 + (v2 * v2 - v1 * v1) / 1.0 + (v3 * v3 - v2 * v2) / 0.6;
+         let t = v1 + (v2 - v1) / 0.5 + (v3 - v2) / 0.3;
+-        assert!((d - 10972.0).abs() < 1.0 && (t - 205.6).abs() < 0.1, "{d} {t}");
++        assert!((d - 14470.0).abs() < 1.0 && (t - 242.6).abs() < 0.1, "{d} {t}");
+         assert!((speed_at(&p.phases, d) - V_HSR).abs() < 1e-6);
+         assert!((time_at(&p.phases, d) - t).abs() < 1e-6);
+         assert!(speed_at(&p.phases, d - 100.0) < V_HSR - 0.1);
+-        // the time is exact: d / v at 320 for the rest, braking at 0.9
++        // the time is exact: d / v at the top for the rest, braking at 0.9
+         let brake = V_HSR * V_HSR / (2.0 * BRAKE);
+         let want = t + (60000.0 - d - brake) / V_HSR + V_HSR / BRAKE;
+         assert!((p.duration - want).abs() < 1e-6, "{} {want}", p.duration);
+@@ -1057,7 +1057,7 @@ mod tests {
+ 
+         let motion = Motion { accel: 0.8, ..TrainType::HighSpeed.spec().motion() };
+         let p = run(&[[0.0, V_HSR]], &[0.0, 60000.0], &[], &[0.0, 0.0], &[], motion);
+-        let (v1, v2, v3) = (60.0 / 3.6, 200.0 / 3.6, 320.0 / 3.6);
++        let (v1, v2, v3) = (60.0 / 3.6, 200.0 / 3.6, V_HSR);
+         let d = v1 * v1 / 1.6 + (v2 * v2 - v1 * v1) / 0.8 + (v3 * v3 - v2 * v2) / 0.48;
+         let t = v1 / 0.8 + (v2 - v1) / 0.4 + (v3 - v2) / 0.24;
+         let want = t + (60000.0 - d - v3 * v3 / 1.8) / v3 + v3 / 0.9;
+diff --git a/trainworld/sim/src/track/quick.rs b/trainworld/sim/src/track/quick.rs
+new file mode 100644
+index 0000000..d771ba2
+--- /dev/null
++++ b/trainworld/sim/src/track/quick.rs
+@@ -0,0 +1,218 @@
++//! MOD (long lines): what a route search asks at each of its steps, answered quickly and without holding anything twice.
++//! One edit of a line of 24 stops searches some hundred times, and each search comes by up to 400,000 states.
++
++use std::collections::HashMap;
++use std::hash::{BuildHasherDefault, Hasher};
++
++/// The hash of a key made of a few small numbers of the network's own, a multiplication each (rustc's FxHasher step). No
++/// map that takes it is walked in its own order.
++#[derive(Clone, Copy, Default)]
++pub(in crate::track) struct QuickHasher(u64);
++
++impl QuickHasher {
++    #[inline]
++    fn add(&mut self, x: u64) {
++        self.0 = (self.0.rotate_left(5) ^ x).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
++    }
++}
++
++impl Hasher for QuickHasher {
++    /// (the high bits are the well mixed ones, and a map looks at the low ones first)
++    #[inline]
++    fn finish(&self) -> u64 {
++        self.0 ^ (self.0 >> 32)
++    }
++
++    #[inline]
++    fn write(&mut self, bytes: &[u8]) {
++        for part in bytes.chunks(8) {
++            let mut word = [0; 8];
++            word[..part.len()].copy_from_slice(part);
++            self.add(u64::from_le_bytes(word));
++        }
++    }
++
++    #[inline]
++    fn write_u8(&mut self, x: u8) {
++        self.add(x.into());
++    }
++
++    #[inline]
++    fn write_u16(&mut self, x: u16) {
++        self.add(x.into());
++    }
++
++    #[inline]
++    fn write_u32(&mut self, x: u32) {
++        self.add(x.into());
++    }
++
++    #[inline]
++    fn write_u64(&mut self, x: u64) {
++        self.add(x);
++    }
++
++    #[inline]
++    fn write_usize(&mut self, x: usize) {
++        self.add(x as u64);
++    }
++
++    /// (which variant an enum is)
++    #[inline]
++    fn write_isize(&mut self, x: isize) {
++        self.add(x as u64);
++    }
++}
++
++pub(in crate::track) type QuickMap<K, V> = HashMap<K, V, BuildHasherDefault<QuickHasher>>;
++
++/// A list in parts, none of which is ever moved. A list that grows in one piece is held twice over while it does, and
++/// WASM memory never shrinks.
++pub(in crate::track) struct Parts<T> {
++    parts: Vec<Vec<T>>,
++    len: usize,
++}
++
++const PART: usize = 1 << 12;
++
++impl<T> Default for Parts<T> {
++    fn default() -> Self {
++        Self { parts: vec![], len: 0 }
++    }
++}
++
++impl<T> Parts<T> {
++    #[inline]
++    pub fn len(&self) -> usize {
++        self.len
++    }
++
++    #[inline]
++    pub fn push(&mut self, x: T) {
++        if self.len % PART == 0 {
++            // (the first grows as it fills: most searches are short)
++            self.parts.push(if self.len == 0 { vec![] } else { Vec::with_capacity(PART) });
++        }
++        self.parts[self.len / PART].push(x);
++        self.len += 1;
++    }
++}
++
++impl<T> std::ops::Index<usize> for Parts<T> {
++    type Output = T;
++    #[inline]
++    fn index(&self, i: usize) -> &T {
++        &self.parts[i / PART][i % PART]
++    }
++}
++
++impl<T> std::ops::IndexMut<usize> for Parts<T> {
++    #[inline]
++    fn index_mut(&mut self, i: usize) -> &mut T {
++        &mut self.parts[i / PART][i % PART]
++    }
++}
++
++/// Where in a list the item with each key is, for a list whose items hold their keys: a map would hold them again.
++#[derive(Default)]
++pub(in crate::track) struct Places {
++    /// A key's hash and the index of its item, one up (0 where the place is free), in the first place from the hash on.
++    slots: Vec<(u32, u32)>,
++    held: usize,
++}
++
++/// A place in `Places`: the one of a key, or the free one it takes.
++#[derive(Clone, Copy)]
++pub(in crate::track) struct PlaceOf {
++    at: usize,
++    hash: u32,
++}
++
++impl Places {
++    /// The place of the key with `hash` that `same` knows by its item's index, and that index where it has one. Nothing may
++    /// be put in before `put` is done with the place.
++    #[inline]
++    pub fn find(&mut self, hash: u64, same: impl Fn(usize) -> bool) -> (PlaceOf, Option<usize>) {
++        if (self.held + 1) * 4 > self.slots.len() * 3 {
++            self.grow();
++        }
++        let hash = hash as u32;
++        let last = self.slots.len() - 1;
++        let mut at = hash as usize & last;
++        loop {
++            let (h, i) = self.slots[at];
++            if i == 0 {
++                return (PlaceOf { at, hash }, None);
++            }
++            if h == hash && same(i as usize - 1) {
++                return (PlaceOf { at, hash }, Some(i as usize - 1));
++            }
++            at = (at + 1) & last;
++        }
++    }
++
++    #[inline]
++    pub fn put(&mut self, place: PlaceOf, i: usize) {
++        let slot = &mut self.slots[place.at];
++        self.held += usize::from(slot.1 == 0);
++        *slot = (place.hash, u32::try_from(i + 1).expect("more items than a place can name"));
++    }
++
++    #[cold]
++    fn grow(&mut self) {
++        let size = (self.slots.len() * 2).max(64);
++        let old = std::mem::replace(&mut self.slots, vec![(0, 0); size]);
++        for (hash, i) in old.into_iter().filter(|x| x.1 != 0) {
++            let mut at = hash as usize & (size - 1);
++            while self.slots[at].1 != 0 {
++                at = (at + 1) & (size - 1);
++            }
++            self.slots[at] = (hash, i);
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use std::hash::{BuildHasher, Hash};
++
++    fn hash_of(x: impl Hash) -> u64 {
++        BuildHasherDefault::<QuickHasher>::default().hash_one(x)
++    }
++
++    #[test]
++    fn places_answer_as_a_map_does() {
++        let (mut list, mut places, mut map) = (Parts::<(u32, u16, bool)>::default(), Places::default(), HashMap::new());
++        let mut seed = 7u64;
++        for n in 0..40_000usize {
++            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
++            let key = ((seed >> 50) as u32, (seed >> 47 & 7) as u16, seed >> 46 & 1 == 1);
++            let (place, held) = places.find(hash_of(key), |i| list[i] == key);
++            assert_eq!(held, map.get(&key).copied(), "{key:?}");
++            // (an item that doesn't replace the one held leaves it)
++            if held.is_none() || n % 3 == 0 {
++                places.put(place, list.len());
++                map.insert(key, list.len());
++                list.push(key);
++            }
++        }
++        assert!(map.len() > 20_000 && list.len() > map.len());
++        for (key, &i) in &map {
++            assert_eq!(places.find(hash_of(key), |j| list[j] == *key).1, Some(i));
++        }
++    }
++
++    /// Keys that differ in one small number only must not share their low bits.
++    #[test]
++    fn keys_side_by_side_spread_out() {
++        for low in [8, 12] {
++            let mut seen = std::collections::HashSet::new();
++            let keys = 1u32 << (low - 1);
++            for n in 0..keys {
++                seen.insert(hash_of((n, 1u8)) & ((1 << low) - 1));
++            }
++            assert!(seen.len() * 3 > keys as usize, "{} of {keys} places", seen.len());
++        }
++    }
++}
 diff --git a/trainworld/sim/src/track/ring.rs b/trainworld/sim/src/track/ring.rs
 index 7ce0fbf..0fe968e 100644
 --- a/trainworld/sim/src/track/ring.rs
@@ -14495,7 +15244,7 @@ index 21ad5c8..911dba4 100644
      if let Some(d) = &lat.daily {
          let mut dw = vec![];
 diff --git a/trainworld/sim/src/track/tests.rs b/trainworld/sim/src/track/tests.rs
-index d5cf919..1709b59 100644
+index d5cf919..b364fc4 100644
 --- a/trainworld/sim/src/track/tests.rs
 +++ b/trainworld/sim/src/track/tests.rs
 @@ -168,14 +168,23 @@ pub fn terminals_at_dead_ends(w: &mut TrackWorld) {
@@ -14545,9 +15294,15 @@ index d5cf919..1709b59 100644
  }
  
  #[test]
-@@ -2078,16 +2087,16 @@ fn high_speed_trains_reach_320_only_on_high_speed_track() {
+@@ -2074,20 +2083,20 @@ fn top_kmh(w: &TrackWorld, l: u32, s0: f64, s1: f64) -> f64 {
+ }
+ 
+ #[test]
+-fn high_speed_trains_reach_320_only_on_high_speed_track() {
++fn high_speed_trains_reach_360_only_on_high_speed_track() {
      let (w, l) = hsr_world([true, true], true);
-     assert!((top_kmh(&w, l, 0.0, 80000.0) - 320.0).abs() < 1e-6);
+-    assert!((top_kmh(&w, l, 0.0, 80000.0) - 320.0).abs() < 1e-6);
++    assert!((top_kmh(&w, l, 0.0, 80000.0) - 360.0).abs() < 1e-6); // MOD: upstream 320
      let fast = w.svc.lines[l as usize].runs[0].free.duration;
 -    // ordinary trains on high-speed track: 140
 +    // ordinary trains on high-speed track: 160 (MOD: upstream 140)
@@ -14566,6 +15321,42 @@ index d5cf919..1709b59 100644
  }
  
  #[test]
+@@ -2099,7 +2108,7 @@ fn a_line_speed_limit_caps_its_trains_and_saves() {
+         d.limit = kmh;
+         w.apply(Op::Line { id: l, data: Some(d) }).unwrap();
+     };
+-    for (limit, saving) in [(224, 0.10), (272, 0.05), (160, 0.10)] {
++    for (limit, saving) in [(252, 0.10), (306, 0.05), (160, 0.10)] { // MOD: 70% and 85% of 360
+         set(&mut w, limit);
+         assert!((w.svc.lines[l as usize].saving() - saving).abs() < 1e-9);
+     }
+@@ -2140,7 +2149,7 @@ fn a_line_speed_limit_caps_its_trains_and_saves() {
+ #[test]
+ fn a_mixed_line_runs_each_stretch_at_its_own_limit() {
+     let (w, l) = hsr_world([true, false], true);
+-    assert!((top_kmh(&w, l, 1000.0, 30000.0) - 320.0).abs() < 1e-6);
++    assert!((top_kmh(&w, l, 1000.0, 30000.0) - 360.0).abs() < 1e-6); // MOD: upstream 320, and below
+     // past the joint at 40 km, with the train's half length, it is down to 160
+     assert!((top_kmh(&w, l, 40200.0, 79000.0) - 160.0).abs() < 1e-6);
+     let lim = &w.svc.lines[l as usize].runs[0].limits;
+@@ -2148,7 +2157,7 @@ fn a_mixed_line_runs_each_stretch_at_its_own_limit() {
+     // the other way round too
+     let (w, l) = hsr_world([false, true], true);
+     assert!((top_kmh(&w, l, 1000.0, 39000.0) - 160.0).abs() < 1e-6);
+-    assert!((top_kmh(&w, l, 50000.0, 70000.0) - 320.0).abs() < 1e-6);
++    assert!((top_kmh(&w, l, 50000.0, 70000.0) - 360.0).abs() < 1e-6);
+ }
+ 
+ #[test]
+@@ -2169,7 +2178,7 @@ fn curves_cap_high_speed_trains_below_the_track_cap() {
+     let run = &w.svc.lines[l as usize].runs[0];
+     let curve = (A_LAT * 3000.0f64).sqrt();
+     assert!(run.limits.iter().any(|x| (x[1] - curve).abs() < 1e-6), "{:?}", run.limits);
+-    assert!((top_kmh(&w, l, 0.0, 30000.0) - 320.0).abs() < 1e-6);
++    assert!((top_kmh(&w, l, 0.0, 30000.0) - 360.0).abs() < 1e-6);
+     let mid = run.len / 2.0;
+     assert!(super::profile::speed_at(&run.free.phases, mid) <= curve + 1e-6);
+ }
 @@ -2456,3 +2465,20 @@ fn a_one_way_balloon_turns_once_a_round_trip() {
      assert!((ls.round_trip[HIGH] - (ls.runs[0].prof[HIGH].duration + turn)).abs() < 1e-9);
      assert!(w.svc.cap.users.iter().all(|u| u.line != id || u.run == 0));
@@ -16006,6 +16797,32 @@ index fc21668..246d72d 100644
          // (a pick of the game's own keeps a list of one; made the player's by Exact stops, it is a platform like any other)
          let one = |a: &TrackApi| *a.w.net.line_runs(blue)[0].last().unwrap();
          let mut settled = a.w.net.line_data(blue).unwrap();
+diff --git a/trainworld/sim/src/track/wasm/draw.rs b/trainworld/sim/src/track/wasm/draw.rs
+index c4b94fc..7bd2af1 100644
+--- a/trainworld/sim/src/track/wasm/draw.rs
++++ b/trainworld/sim/src/track/wasm/draw.rs
+@@ -488,7 +488,7 @@ impl TrackApi {
+     }
+ 
+     /// T-3169: the flyover target max speed of routes after this, km/h, clamped to
+-    /// `DESIGN_MIN_KMH`..320:a real flyover's crossing leg takes no curve under its radius where it has the
++    /// `DESIGN_MIN_KMH`..360: a real flyover's crossing leg takes no curve under its radius where it has the
+     /// room, and falls back to a tighter one where it has not (`flyover::lay_flyover`).
+     pub fn set_flyover_speed(&mut self, kmh: f64) {
+         let kmh = if kmh.is_finite() { kmh.clamp(DESIGN_MIN_KMH, DESIGN_SPEEDS[DESIGN_SPEEDS.len() - 1]) } else { FLYOVER_KMH };
+diff --git a/trainworld/sim/src/track/wasm/edits.rs b/trainworld/sim/src/track/wasm/edits.rs
+index 1c87d93..c641d2e 100644
+--- a/trainworld/sim/src/track/wasm/edits.rs
++++ b/trainworld/sim/src/track/wasm/edits.rs
+@@ -983,7 +983,7 @@ impl TrackApi {
+     }
+ 
+     /// `shapes`: each changed edge's id, line and its kind of track (T-1898: its
+-    /// curves' speeds go up to 320, not 160).
++    /// curves' speeds go up to 360, not 160).
+     pub(super) fn preview_moved(&mut self, op: Op, shapes: Vec<Moved>) -> Vec<f64> {
+         let ids: Vec<u32> = shapes.iter().map(|s| s.0).collect();
+         let (r, drawn) = self.trial_drawn(op, |_| (), |net| ids.iter().map(|&e| draw::preview_route_pieces(net, &[e])).collect::<Vec<_>>());
 diff --git a/trainworld/sim/src/track/wasm/ferry.rs b/trainworld/sim/src/track/wasm/ferry.rs
 index 01f2f72..bd9ea9d 100644
 --- a/trainworld/sim/src/track/wasm/ferry.rs
@@ -17933,6 +18750,89 @@ index 2bc6c76..b426e78 100644
                  places.cut_off.set(station_cut_off);
                  Ok(places.all().ok_or(PlatReach::NoRoute)?.iter().flat_map(|line| pinned(&a.w.net, line)).collect())
              };
+diff --git a/trainworld/sim/src/track/wasm/ramp_speed_tests.rs b/trainworld/sim/src/track/wasm/ramp_speed_tests.rs
+index e298772..5f8e57f 100644
+--- a/trainworld/sim/src/track/wasm/ramp_speed_tests.rs
++++ b/trainworld/sim/src/track/wasm/ramp_speed_tests.rs
+@@ -26,25 +26,25 @@ fn slowest_preview(a: &TrackApi) -> f64 {
+ }
+ 
+ #[test]
+-fn high_speed_track_at_320_gets_400_m_ramps_and_keeps_its_speed() {
++fn high_speed_track_at_360_gets_450_m_ramps_and_keeps_its_speed() {
+     assert_eq!(super::bridges::stored_ramp(200, TrackKind::Regular), 0);
+     assert_eq!(super::bridges::stored_ramp(200, TrackKind::Maglev), 200);
+     // T-8009: a target over the track's top speed lays the same ramp
+-    for kmh in [320.0, 1000.0] {
++    for kmh in [360.0, 1000.0] { // MOD: upstream 320 and 400 m
+         let mut a = api();
+         a.set_design_speed(kmh);
+         a.set_route_hsr(true);
+         let e = ends(&a, 0.0, 2000.0, 0, 1);
+         assert_eq!(a.preview_route(&e, &[], 2, false)[0], 1.0, "{}", a.issue_kinds());
+-        assert!((slowest_preview(&a) - 320.0).abs() < 0.5, "{}", slowest_preview(&a));
++        assert!((slowest_preview(&a) - 360.0).abs() < 0.5, "{}", slowest_preview(&a));
+         assert_eq!(a.add_route(&e, &[], 2, false), 0, "{}", a.issue_kinds());
+         let (slow, ramps) = built(&a);
+-        assert_eq!(ramps, vec![400]);
+-        assert!((slow - 320.0).abs() < 1e-6, "{slow}");
++        assert_eq!(ramps, vec![450]);
++        assert!((slow - 360.0).abs() < 1e-6, "{slow}");
+         let e0 = alive(&a)[0];
+         let spans: Vec<(f64, f64, f64)> = geom::ramp_spans(a.w.net.edge_vert(e0)).collect();
+         assert_eq!(spans.len(), 1);
+-        assert!((spans[0].1 - spans[0].0 - 400.0).abs() < 1e-6, "{spans:?}");
++        assert!((spans[0].1 - spans[0].0 - 450.0).abs() < 1e-6, "{spans:?}");
+     }
+     // the widest curve at one 45-degree corner between two legs of `leg` m
+     let widest = |kmh: f64, leg: f64| {
+@@ -155,7 +155,7 @@ fn a_short_ramp_is_steeper_and_slower_down_to_the_floor() {
+ fn old_track_keeps_its_ramps_and_their_speed_through_a_save() {
+     let mut a = api();
+     a.set_route_hsr(true);
+-    a.set_design_speed(320.0);
++    a.set_design_speed(360.0); // MOD: upstream 320 and 400 m
+     let e = ends(&a, 0.0, 2000.0, 0, 1);
+     assert_eq!(a.add_route(&e, &[], 2, false), 0, "{}", a.issue_kinds());
+     let e0 = alive(&a)[0];
+@@ -166,8 +166,8 @@ fn old_track_keeps_its_ramps_and_their_speed_through_a_save() {
+     a.w.reload();
+     let spans: Vec<(f64, f64, f64)> = geom::ramp_spans(a.w.net.edge_vert(e0)).collect();
+     assert!((spans[0].1 - spans[0].0 - 200.0).abs() < 1e-6, "{spans:?}");
+-    assert!((built(&a).0 - 320.0).abs() < 1e-6);
+-    // and the drawn one comes back with its 400 m through a save
++    assert!((built(&a).0 - 360.0).abs() < 1e-6);
++    // and the drawn one comes back with its 450 m through a save
+     a.w.net.set_edge(e0, Some(d)).unwrap();
+     a.w.reload();
+     let bytes = a.save();
+@@ -175,9 +175,9 @@ fn old_track_keeps_its_ramps_and_their_speed_through_a_save() {
+     let mut b = api();
+     assert!(b.load(&bytes));
+     assert_eq!(TrackApi::save_unread(&bytes), 0);
+-    assert_eq!(b.w.net.edge_ramp[e0 as usize], 400);
++    assert_eq!(b.w.net.edge_ramp[e0 as usize], 450);
+     let spans: Vec<(f64, f64, f64)> = geom::ramp_spans(b.w.net.edge_vert(e0)).collect();
+-    assert!((spans[0].1 - spans[0].0 - 400.0).abs() < 1e-6, "{spans:?}");
++    assert!((spans[0].1 - spans[0].0 - 450.0).abs() < 1e-6, "{spans:?}");
+     assert_eq!(b.save(), bytes);
+     // ordinary track's 200 m ramps store nothing, so its saves are as they were
+     let mut c = api();
+diff --git a/trainworld/sim/src/track/wasm/route.rs b/trainworld/sim/src/track/wasm/route.rs
+index c3c04c5..a861c11 100644
+--- a/trainworld/sim/src/track/wasm/route.rs
++++ b/trainworld/sim/src/track/wasm/route.rs
+@@ -52,8 +52,8 @@ impl TrackApi {
+     /// T-3092: `flying` lays each new junction on double track as a flyover of real track where it
+     /// has room (`with_flyovers`).
+     ///
+-    /// T-3027, T-8158: its ramps aim for the target speed's length per level (`ramp_for`: 400 m at
+-    /// 320 on high-speed track), shorter where their legs or a bridge/crossing end have less room
++    /// T-3027, T-8158: its ramps aim for the target speed's length per level (`ramp_for`: 450 m at
++    /// 360 on high-speed track), shorter where their legs or a bridge/crossing end have less room
+     /// (`geom::Ramps`, `bridge::over`). Where a route with a level change is refused for what a
+     /// ramp crosses (a platform, a crossing), it is tried again with 200 m ramps, then the kind's
+     /// floor; a ramp over track is tried at every length before the route crosses flat. The last
 diff --git a/trainworld/sim/src/track/wasm/route_search.rs b/trainworld/sim/src/track/wasm/route_search.rs
 index 5bb6e2d..e1903c5 100644
 --- a/trainworld/sim/src/track/wasm/route_search.rs
@@ -18824,10 +19724,10 @@ index 0000000..6a16848
 +    assert!(a.w.svc.lines[l as usize].ok);
 +}
 diff --git a/trainworld/sim/src/track/wasm/slot_price.rs b/trainworld/sim/src/track/wasm/slot_price.rs
-index 0940222..8003244 100644
+index 0940222..79cd389 100644
 --- a/trainworld/sim/src/track/wasm/slot_price.rs
 +++ b/trainworld/sim/src/track/wasm/slot_price.rs
-@@ -1,7 +1,7 @@
+@@ -1,10 +1,10 @@
  //! What a stop costs in each place it can go, and which place wins: every one priced as the round trip its commit builds.
  
  use super::crossovers::{detour::DETOUR_TIME_S, CycleInput};
@@ -18835,8 +19735,28 @@ index 0940222..8003244 100644
 +use super::platforms::{at_either_platform, back_alone, near_limit, on_track_ok, route_base, routing_base, settled, stands_moved, unrouted, RouteMemo, SlotPrice};
  use super::*;
  use crate::track::net::{EditFrom, PathEntry};
- use crate::track::runs::Runs;
-@@ -126,7 +126,9 @@ impl Placed {
+-use crate::track::runs::Runs;
++use crate::track::runs::{RunStop, Runs};
+ 
+ /// Whether candidate `(c_new, r_new, ld_new)` beats `(c_old, r_old, ld_old)` under `choose_runs`'s single ranking:
+ /// lower cycle cost wins, ties within `0.001` s broken by click order (appended after `d0`'s last stop), then smaller
+@@ -74,6 +74,15 @@ pub(super) struct Slots<'a> {
+     pub left_out: &'a [Runs],
+     /// Whether the stop may be a second one at its platform ("Add a stop after").
+     pub allow_dup: bool,
++    /// MOD (long lines): the stop every place puts in `d0`, where that is all it does.
++    pub new: Option<RunStop>,
++}
++
++/// MOD (long lines): what `Network::trip_waits` is asked.
++#[derive(PartialEq)]
++struct WaitsAsk {
++    runs: Runs,
++    stop: RunStop,
+ }
+ 
+ /// What `price_slots` asks of one place, and all its price depends on but the question itself (`Hover`).
+@@ -126,7 +135,9 @@ impl Placed {
      /// over new crossovers.
      pub(super) fn floor(&self, net: &Network, id: u32, from: &EditFrom) -> f64 {
          let view = from.see(net, &self.ld);
@@ -18847,7 +19767,16 @@ index 0940222..8003244 100644
              .filter_map(|d| net.cycle_floor(&CycleInput::of(net, id, d, view)?.runs()))
              .min_by(f64::total_cmp)
              .unwrap_or(0.0)
-@@ -232,9 +234,12 @@ fn price_slots(
+@@ -157,7 +168,7 @@ pub(super) fn choose_runs_where(
+     initial: Option<Price>,
+     through: Option<u32>,
+ ) -> Option<Choice> {
+-    choose_slots(net, id, d0, &Slots { n: cands.len(), line: &|i| Some(&cands[i]), floors: None, left_out: &[], allow_dup: false }, auto_xo, initial, through)
++    choose_slots(net, id, d0, &Slots { n: cands.len(), line: &|i| Some(&cands[i]), floors: None, left_out: &[], allow_dup: false, new: None }, auto_xo, initial, through)
+ }
+ 
+ /// None where no place has a route, and where the hover pauses (`Hover::paused`).
+@@ -232,9 +243,12 @@ fn price_slots(
                  }
                  let laid = limit.filter(|_| auto_xo).and_then(|limit| {
                      let under = if bounded { limit.min(cost.search_limit()) } else { f64::INFINITY };
@@ -18862,7 +19791,7 @@ index 0940222..8003244 100644
                  });
                  return match laid {
                      Some(p) => passes(&p.cycle.runs[0], &p.cycle.runs[1]).then(|| (p.cycle.rank(), None)),
-@@ -250,8 +255,17 @@ fn price_slots(
+@@ -250,8 +264,17 @@ fn price_slots(
          if net.new_dup_refused(id, target, slots.allow_dup) {
              return None;
          }
@@ -18882,7 +19811,28 @@ index 0940222..8003244 100644
      };
      // The pick, the lowest cost seen that counts against the next place, and the pick's `stop_spread` once asked for.
      let mut best: Option<(Choice, RouteCost, Option<f64>)> = None;
-@@ -281,6 +295,10 @@ fn price_slots(
+@@ -269,18 +292,29 @@ fn price_slots(
+         if bounded || !auto_xo {
+             order.sort_by(|&a, &b| floors[a].total_cmp(&floors[b]));
+         }
++        // MOD (long lines): a trip that waits on something unbuilt bounds none that doesn't, so every place would be searched to
++        // its end. Where no trip can do without, wherever the new stop goes, it bounds the rest as any other.
++        let mut all_wait: Option<bool> = None;
+         for i in order {
+             let to_beat = best.as_ref().map(|b| b.1).or(initial.map(|p| p.cost)).unwrap_or(RouteCost::INF);
++            if let (true, None, true, Some(stop)) = (bounded, all_wait, best.is_some() && to_beat.past, slots.new) {
++                all_wait = Some(net.hover.step(|| WaitsAsk { runs: d0.circuit.runs().clone(), stop }, || net.trip_waits(d0, &stop, &from))?);
++            }
++            let limit_s = if to_beat.past && all_wait == Some(true) { to_beat.secs } else { to_beat.search_limit() };
+             let held = best.as_ref().map(|(b, ..)| b.1).or(initial);
+             let on_track_only = !auto_xo && held.is_some_and(|p| p.on_track);
+             // A slower trip on existing track beats one over new crossovers, by up to what the crossover offer asks for.
+             let slack = if auto_xo || on_track_only { 0.0 } else { DETOUR_TIME_S };
+-            let cost_limit = if bounded { to_beat.search_limit() } else { f64::INFINITY };
+-            let limit = if slack > 0.0 { to_beat.search_limit() + slack } else { cost_limit };
++            let cost_limit = if bounded { limit_s } else { f64::INFINITY };
++            let limit = if slack > 0.0 { limit_s + slack } else { cost_limit };
+             if bounded && floors[i] > limit + 0.001 {
                  break;
              }
              let xo_limit = (!on_track_only && floors[i] <= cost_limit + 0.001).then_some(cost_limit);
@@ -18893,8 +19843,15 @@ index 0940222..8003244 100644
              let line = line_at(i)?;
              let cand = line.circuit.runs();
              if slots.left_out.contains(cand) {
+@@ -371,5 +405,5 @@ pub(super) fn choose_runs(
+     left_out: &[Runs],
+     allow_dup: bool,
+ ) -> Option<Choice> {
+-    choose_slots(net, id, d0, &Slots { n: cands.len(), line: &|i| Some(&cands[i]), floors: None, left_out, allow_dup }, auto_xo, None, None)
++    choose_slots(net, id, d0, &Slots { n: cands.len(), line: &|i| Some(&cands[i]), floors: None, left_out, allow_dup, new: None }, auto_xo, None, None)
+ }
 diff --git a/trainworld/sim/src/track/wasm/stop_places.rs b/trainworld/sim/src/track/wasm/stop_places.rs
-index 97aa0af..1347a95 100644
+index 97aa0af..cdd7e1b 100644
 --- a/trainworld/sim/src/track/wasm/stop_places.rs
 +++ b/trainworld/sim/src/track/wasm/stop_places.rs
 @@ -1,6 +1,6 @@
@@ -18967,7 +19924,28 @@ index 97aa0af..1347a95 100644
          if self.cut_off.get() {
              #[cfg(test)]
              if crate::track::net::bound_mode() == crate::track::net::Bound::Check {
-@@ -409,27 +428,40 @@ fn loop_lap_insert(net: &Network, d: &LineData, station: u32) -> Option<LineData
+@@ -194,8 +213,10 @@ impl<'a> StopPlaces<'a> {
+ 
+     /// `choose` where `Network::cut_off` has said already that there may be a way.
+     pub(super) fn quickest(&self, left_out: &[Runs], auto_xo: bool) -> Option<Choice> {
++        // MOD (bay): a turnback track's station is no stop of its own (`unbay_order`)
++        let new = self.net.bay_legs(self.new.station, self.cx).is_none().then(|| RunStop::auto(self.new.station));
+         let choose = |lines: &[&LineData]| {
+-            choose_slots(self.net, self.id, self.d, &Slots { n: lines.len(), line: &|i| Some(lines[i]), floors: None, left_out, allow_dup: false }, auto_xo, None, None)
++            choose_slots(self.net, self.id, self.d, &Slots { n: lines.len(), line: &|i| Some(lines[i]), floors: None, left_out, allow_dup: false, new }, auto_xo, None, None)
+         };
+         HopBounds::scoped(self.net, || {
+             if let Some([out, back]) = &self.lap_hops {
+@@ -225,7 +246,7 @@ impl<'a> StopPlaces<'a> {
+             }
+             if self.past_ends.is_empty() {
+                 let floors = self.net.hover.step(|| FloorsAsk { runs: self.d.circuit.runs().clone(), station: self.new.station }, || self.floors())?;
+-                let slots = Slots { n: self.filled.len(), line: &|i| self.line(i), floors, left_out, allow_dup: false };
++                let slots = Slots { n: self.filled.len(), line: &|i| self.line(i), floors, left_out, allow_dup: false, new };
+                 return choose_slots(self.net, self.id, self.d, &slots, auto_xo, None, None);
+             }
+             let mut ends: Vec<_> = self.past_ends.iter().filter(|(_, at)| at.iter().any(|&i| self.line(i).is_some_and(|l| !left_out.contains(settled(self.net, self.id, l, false).circuit.runs())))).collect();
+@@ -409,27 +430,40 @@ fn loop_lap_insert(net: &Network, d: &LineData, station: u32) -> Option<LineData
      if d.exact || d.balloon() || !stops_closed(&d.stops) || d.circuit.runs()[1].is_empty() {
          return None;
      }
@@ -19013,7 +19991,7 @@ index 97aa0af..1347a95 100644
  }
  
  /// How many places between two stops `least_track` measures: the nearest in a straight line.
-@@ -514,10 +546,15 @@ impl OrderHop {
+@@ -514,10 +548,15 @@ impl OrderHop {
      }
  }
  
@@ -19030,7 +20008,7 @@ index 97aa0af..1347a95 100644
          let first = turns && i == 0;
          // (not into the end: trains would turn at the stop before it)
          let hop = OrderHop::new(w, first);
-@@ -619,6 +656,13 @@ impl TrackApi {
+@@ -619,6 +658,13 @@ impl TrackApi {
              let runs = crate::track::runs::autofill_in(net, d.circuit.runs(), &[station], d.one_way, PathHint::Search(from.see(net, d)), cx);
              return Ok((with_runs(net, d, runs), Found::Quickest));
          }
@@ -19044,7 +20022,7 @@ index 97aa0af..1347a95 100644
          self.stop_pick(id, d, station, cx, left_out, false).ok_or(None)?.map(|p| (p.line, if p.retried { Found::Only } else { Found::Quickest })).map_err(|all| self.nearest_runs(id, &all, false, &RunStop::auto(station)))
      }
  
-@@ -642,7 +686,8 @@ impl TrackApi {
+@@ -642,7 +688,8 @@ impl TrackApi {
              let places = StopPlaces::new(net, id, d, station, cx);
              if stopped {
                  let new = RunStop::auto(station);
@@ -19054,7 +20032,7 @@ index 97aa0af..1347a95 100644
                  let all: Vec<LineData> = places.all()?.into_iter().cloned().collect();
                  return Some(match self.choose_near(id, d, &all, cut_off, false, &new)? {
                      Ok((_, price, routed, route)) => Ok(StopPick { line: route.data.clone(), price, routed, route, retried: false }),
-@@ -813,7 +858,7 @@ impl TrackApi {
+@@ -813,7 +860,7 @@ impl TrackApi {
              let ends = |runs: &Runs| [1, 0].map(|r| runs[r].last().map(|s| (s.node, s.side, s.place)));
              let kept = ends(net.line_runs(id));
              let straight: Vec<f64> = cands.iter().map(|line| {
@@ -19063,7 +20041,7 @@ index 97aa0af..1347a95 100644
              }).collect();
              let track = least_track(net, id, &cands, &straight, new);
              keys = cands.iter().enumerate().map(|(i, line)| {
-@@ -933,8 +978,10 @@ impl TrackApi {
+@@ -933,8 +980,10 @@ impl TrackApi {
          }
          // A one-way station no train of an open line passes is placed by hop times: no floor rules enough places out.
          // Where they give no place that can be built, every place is priced, as for any other station. A stopped line has none.
@@ -19075,10 +20053,10 @@ index 97aa0af..1347a95 100644
              && crate::track::runs::stand_in_to_stop(before.circuit.runs(), station).is_none()
          {
 diff --git a/trainworld/sim/src/track/wasm/tests.rs b/trainworld/sim/src/track/wasm/tests.rs
-index 2272904..608cbf0 100644
+index 2272904..a54b725 100644
 --- a/trainworld/sim/src/track/wasm/tests.rs
 +++ b/trainworld/sim/src/track/wasm/tests.rs
-@@ -79,6 +79,17 @@ mod scope_tests;
+@@ -79,6 +79,19 @@ mod scope_tests;
  mod loop_tests;
  #[path = "ferry_tests.rs"]
  mod ferry_tests;
@@ -19093,11 +20071,13 @@ index 2272904..608cbf0 100644
 +mod twice_tests;
 +#[path = "shared_track_tests.rs"]
 +mod shared_track_tests;
++#[path = "waits_tests.rs"]
++mod waits_tests;
  /// T-656: ground track across water becomes a bridge by itself.
  #[path = "bridge_tests.rs"]
  mod bridge_tests;
 diff --git a/trainworld/sim/src/track/wasm/tests/fleet_tests.rs b/trainworld/sim/src/track/wasm/tests/fleet_tests.rs
-index ca7426d..eca6596 100644
+index ca7426d..cdbd02b 100644
 --- a/trainworld/sim/src/track/wasm/tests/fleet_tests.rs
 +++ b/trainworld/sim/src/track/wasm/tests/fleet_tests.rs
 @@ -315,7 +315,7 @@ fn high_speed_trains_are_a_fleet_of_their_own() {
@@ -19109,15 +20089,31 @@ index ca7426d..eca6596 100644
      // choosing high-speed trains buys the cars at 3.75 each; the ordinary ones stay as spares
      let cash = a.cash();
      assert_eq!(a.set_line_type(id, TrainType::HighSpeed as u8), 0, "{}", a.issues());
-@@ -766,7 +766,7 @@ fn t7883_cabins_go_round_at_both_ends() {
+@@ -325,7 +325,7 @@ fn high_speed_trains_are_a_fleet_of_their_own() {
+     assert!((cash - a.cash() - hs as f64 * HS_CAR_PRICE).abs() < 1e-6, "paid {}", cash - a.cash());
+     assert!(a.stop_times(id, 0, 0)[1] < slow * 0.75, "{} against {slow}", a.stop_times(id, 0, 0)[1]);
+     let speeds = a.line_stretch_speeds(id);
+-    assert!((speeds[0] - 320.0).abs() < 1e-6 && (speeds[1] - 320.0).abs() < 1e-6 && speeds[2] == 0.0, "{speeds:?}");
++    assert!((speeds[0] - 360.0).abs() < 1e-6 && (speeds[1] - 360.0).abs() < 1e-6 && speeds[2] == 0.0, "{speeds:?}"); // MOD: upstream 320
+     // running costs 5 a train-km plus 3.50 a car-km
+     let info = a.lines_info();
+     let (len_km, tph, cars) = (info[9] / 1000.0, info[5], info[21]);
+@@ -766,12 +766,12 @@ fn t7883_cabins_go_round_at_both_ends() {
  #[test]
  fn t7691_type_rows_hold_todays_values() {
      let rows = [
 -        (TrainType::Train, 140.0, 1.0, 0.9, 30.0, 180.0, 0.9375, 20, None, 4.0, 2.5, 0, 2.5, Some(TrackKind::Regular)),
+-        (TrainType::HighSpeed, 320.0, 0.8, 0.9, 60.0, 180.0, 0.875, 20, None, 5.0, 3.5, 1, 3.75, Some(TrackKind::HighSpeed)),
 +        (TrainType::Train, 160.0, 1.0, 0.9, 30.0, 180.0, 0.9375, 20, None, 4.0, 2.5, 0, 2.5, Some(TrackKind::Regular)),
-         (TrainType::HighSpeed, 320.0, 0.8, 0.9, 60.0, 180.0, 0.875, 20, None, 5.0, 3.5, 1, 3.75, Some(TrackKind::HighSpeed)),
++        (TrainType::HighSpeed, 360.0, 0.8, 0.9, 60.0, 180.0, 0.875, 20, None, 5.0, 3.5, 1, 3.75, Some(TrackKind::HighSpeed)),
          (TrainType::Tram, 75.0, 1.0, 0.9, 30.0, 120.0, 0.75, 4, Some(2), 4.0, 2.5, 4, 2.0, Some(TrackKind::Tram)),
          (TrainType::Monorail, 80.0, 1.0, 0.9, 30.0, 180.0, 0.8125, 6, None, 2.0, 2.5, 8, 3.0, Some(TrackKind::Monorail)),
+         // they run on train track with a top speed and longest train of their own
+-        (TrainType::Metro, 100.0, 1.2, 0.9, 25.0, 180.0, 1.0, 12, None, 4.0, 3.0, 0, 2.5, None),
++        (TrainType::Metro, 120.0, 1.2, 0.9, 25.0, 180.0, 1.0, 12, None, 4.0, 3.0, 0, 2.5, None),
+         (TrainType::Intercity, 160.0, 0.9, 0.9, 60.0, 180.0, 0.875, 20, None, 4.0, 2.5, 0, 2.5, None),
+         (TrainType::SmallBoat, 65.0, 0.25, 0.25, 60.0, 300.0, 1.0, 1, None, 30.0, 0.0, 5, 15.0, None),
+         (TrainType::MediumBoat, 45.0, 0.2, 0.2, 60.0, 300.0, 2.0, 1, None, 30.0, 0.0, 3, 8.0, None),
 @@ -789,8 +789,7 @@ fn t7691_type_rows_hold_todays_values() {
          assert_eq!((s.run_train_km, s.run_car_km), (run_train_km, run_car_km), "{t:?}");
          assert_eq!((s.fleet, FLEET_ROWS[s.fleet].price), (fleet, car_price), "{t:?}");
@@ -20878,9 +21874,27 @@ index c00e03d..f35dbe9 100644
  fn run_hop_cands(run: usize, own: &[u32], prefer: Option<(usize, usize)>) -> Vec<(usize, usize)> {
      let mut out: Vec<(usize, usize)> = (1..own.len()).map(|k| (run, k - 1)).collect();
 diff --git a/trainworld/sim/src/track/wasm/vias_tests.rs b/trainworld/sim/src/track/wasm/vias_tests.rs
-index ceb1b77..66694ed 100644
+index ceb1b77..4561c4d 100644
 --- a/trainworld/sim/src/track/wasm/vias_tests.rs
 +++ b/trainworld/sim/src/track/wasm/vias_tests.rs
+@@ -312,7 +312,7 @@ fn t7727_a_waypoint_takes_a_place_it_can_build() {
+         assert_eq!(trip > net.near_limit(&inp.runs()), whole, "{trip} s");
+         assert!(net.line_stops(l) == [a, x1, x2] && net.line_path(l).iter().any(|&p| Some(path_edge(p)) == around.or(near)), "round the loop");
+         assert!((0..net.edge_count() as u32).all(|e| !net.edge_ok(e) || !net.is_crossover_single(e)), "a crossover nothing uses");
+-        let slots = slot_price::Slots { n: 1, line: &|_| Some(&d), floors: None, left_out: &[], allow_dup: false };
++        let slots = slot_price::Slots { n: 1, line: &|_| Some(&d), floors: None, left_out: &[], allow_dup: false, new: None };
+         let (_, price, ..) = slot_price::choose_slots(net, l, &d, &slots, true, None, None).unwrap();
+         assert!(price.on_track && (price.cost.secs - trip).abs() < 0.1, "a stop there costs {} s, not {trip}", price.cost.secs);
+         // The way there passes the track past X2 twice, with the loop between. What the list says of a waypoint there stands,
+@@ -379,7 +379,7 @@ fn t7727_a_waypoint_takes_a_place_it_can_build() {
+     let inp = CycleInput::of(net, l, &d, from.see(net, &d)).unwrap();
+     let built = net.cycle_cost(&inp.runs(), &[net.line_path(l).to_vec(), net.back_path(l).unwrap()]).unwrap();
+     let near = net.near_limit(&inp.runs());
+-    let slots = slot_price::Slots { n: 1, line: &|_| Some(&d), floors: None, left_out: &[], allow_dup: false };
++    let slots = slot_price::Slots { n: 1, line: &|_| Some(&d), floors: None, left_out: &[], allow_dup: false, new: None };
+     let mut held = built - 1.0;
+     for under_near in [false, true] {
+         assert_eq!(held < near, under_near, "{held} s, near {near} s");
 @@ -1975,6 +1975,114 @@ fn t8528_picks_move_with_the_side() {
      assert_eq!(at(&runs(&a, other), other_mid), was_other);
  }
@@ -20996,6 +22010,66 @@ index ceb1b77..66694ed 100644
  /// D1: every edit of a line lays a crossover that saves the round trip more than 20 s, in the middle of the line too:
  /// adding a waypoint, whose hover shows it, taking one out, and turning the line's end. The line goes the long way around
  /// until then.
+diff --git a/trainworld/sim/src/track/wasm/waits_tests.rs b/trainworld/sim/src/track/wasm/waits_tests.rs
+new file mode 100644
+index 0000000..ada0693
+--- /dev/null
++++ b/trainworld/sim/src/track/wasm/waits_tests.rs
+@@ -0,0 +1,54 @@
++//! MOD (long lines): a new stop that no train gets to and back from without something unbuilt.
++
++use super::*;
++use crate::track::complexes::ComplexesOnce;
++use crate::track::net::{with_bound, Bound};
++use crate::track::runs::RunStop;
++use crate::track::wasm::test_util::{at_node, ends, free, node_near, scenes};
++
++/// A running line A, B, C, D on a double track, and a built track for one way that leaves it after B, with the station P on
++/// it. From its end on, back to the line before C, it is only planned.
++fn planned_way_back() -> (TrackApi, u32, u32) {
++    let scenes::Straight { mut a, stations } = scenes::straight(2, 12000.0, &[(500.0, "A"), (3000.0, "B"), (9000.0, "C"), (11500.0, "D")]);
++    let on = |a: &TrackApi, x: f64| [2.0, scenes::piece_near(a, x, 0.0) as f64, x, 0.0, 0.0];
++    a.set_route_ways(&[1]);
++    assert_eq!(a.add_route(&ends(on(&a, 3600.0), free(6500.0, 700.0)), &[4700.0, 700.0, 0.0, 0.0], 1, false), 0, "{}", a.issues());
++    let e = scenes::piece_near(&a, 5600.0, 700.0);
++    assert_eq!(a.add_station(3, e, 5600.0, 700.0, 120, "P".into()), 0, "{}", a.issues());
++    let line = a.new_line_id();
++    assert_eq!(a.set_line_with_trains(line, &stations, 6, 4, 2, 0, 0, "L".into()), 0, "{}", a.issues());
++    assert_eq!(a.construct_all(), 0, "{}", a.issues());
++    let end = at_node(&a, node_near(&a, 6500.0, 700.0));
++    assert_eq!(a.add_route(&ends(end, on(&a, 8400.0)), &[], 1, false), 0, "{}", a.issues());
++    a.set_route_ways(&[]);
++    a.settle_owed();
++    let p = scenes::station_named(&a, "P");
++    (a, line, p)
++}
++
++#[test]
++fn places_that_all_wait_rule_each_other_out() {
++    let (mut a, line, p) = planned_way_back();
++    let waits = |a: &TrackApi| {
++        let net = &a.w.net;
++        net.trip_waits(&net.line_data(line).unwrap(), &RunStop::auto(p), &net.edit_from(line))
++    };
++    let net = &a.w.net;
++    let d = net.line_data(line).unwrap();
++    assert!(net.edit_from(line).see(net, &d).view.built_only, "premise: a line that runs on built track");
++    assert!(!net.cut_off(&d, &RunStop::auto(p), Some(&Default::default())), "premise: a way over the planned track");
++    assert!(waits(&a));
++    let cx = ComplexesOnce::new();
++    let pick = |mode| {
++        let places = stop_places::StopPlaces::new(net, line, &d, p, &cx);
++        let (place, price, ..) = with_bound(mode, || places.choose(&[], true)).expect("a place");
++        (place, price.cost, places.filled.iter().filter(|f| f.get().is_some()).count(), places.filled.len())
++    };
++    let (on, off) = (pick(Bound::On), pick(Bound::Off));
++    assert!(on.1.past, "premise: the quickest waits");
++    assert_eq!((on.0, on.1.key()), (off.0, off.1.key()));
++    assert!(on.2 < on.3, "all {} places filled in", on.3);
++    // Built, it waits on nothing, and so does a trip over crossovers not laid yet.
++    assert_eq!(a.construct_all(), 0, "{}", a.issues());
++    assert!(!waits(&a), "a built way back");
++}
 diff --git a/trainworld/sim/src/track/world/history.rs b/trainworld/sim/src/track/world/history.rs
 index 6a2083f..2d08484 100644
 --- a/trainworld/sim/src/track/world/history.rs
