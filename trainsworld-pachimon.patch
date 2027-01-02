@@ -1,9 +1,9 @@
 diff --git a/MOD-custom-timetable.md b/MOD-custom-timetable.md
 new file mode 100644
-index 0000000..5851c8d
+index 0000000..a876c88
 --- /dev/null
 +++ b/MOD-custom-timetable.md
-@@ -0,0 +1,418 @@
+@@ -0,0 +1,419 @@
 +# Pachimon mod（時刻表カスタマイズ・端末間同期・区間の収支・走行中の列車・信号場・観光路線 ほか）
 +
 +路線の停車地を1つ選び、そこを発車する時刻を自由に入力すると、列車（バス・フェリーも）がその時刻ちょうどに発車するようになる mod です。時刻表は曜日・祝日ごとに最大7通り作れます。
@@ -344,6 +344,7 @@ index 0000000..5851c8d
 +  - 片方のホームだけに停めたいときは、停車駅の編集中に地図を拡大してホームを押すか、Shift+クリックで片方向だけ加えます。
 +  - 停車駅の一覧の「○駅を通過」では、つないだ2つのホームを1駅と数えます。どちらかに停まる駅は、通過とは数えません。
 +  - 停車駅を1つずつ足したり、路線を引き直したりしても、途中の駅に残っている渡り線で折り返すために遠回りすることはありません。終点に折り返せる渡り線がなければ計画に加えて、そこで折り返します。
++- 行きだけ・帰りだけ停まる駅がある路線も、コピーできます（`runs.rs` の `lists_back_stop`）。帰りだけ停まる駅があると、本家では「この順番で駅をつなぐ線路がありません。」と断られるか、コピーのほうは行きも帰りもその駅に停まる路線になります。
 +- 中線（上下の線路の間の線路）がある駅に停まる路線：中線に停まるか両側の線路に停まるかは、その駅の前後の停車駅までの経路だけを比べて決めます（`net/bay.rs`）。路線全体の経路を調べ直していたころは、長い路線の停車駅を1つ変えるだけで数十秒から数分かかることがありました。
 +- 地図の上の列車：両方向の列車が1本の線路を分け合う区間では、その線路を走る列車どうしだけを待たせて描きます。隣の線路を走る列車まで待たせていたため、対向列車が来ないのに止まって見えることがありました（実際の時刻表には影響していません）。
 +
@@ -11917,7 +11918,7 @@ index 9d2bcdf..d799e96 100644
              let mut lines: Vec<u32> = t.lines.clone();
              lines.extend_from_slice(&t.backs);
 diff --git a/trainworld/sim/src/track/net/edit.rs b/trainworld/sim/src/track/net/edit.rs
-index 20b1b74..a2e57b5 100644
+index 20b1b74..9e91a54 100644
 --- a/trainworld/sim/src/track/net/edit.rs
 +++ b/trainworld/sim/src/track/net/edit.rs
 @@ -49,8 +49,8 @@ impl LineData {
@@ -11940,7 +11941,7 @@ index 20b1b74..a2e57b5 100644
      /// high-speed track, 160 on other rail, the tram kinds' own (T-817); a drawn crossover's S under it (`s_cap`).
      pub fn v_kind_cap(&self, e: u32, kind: TrackKind) -> f64 {
          self.v_kind_cap_on(e, kind, self.edge_vert(e))
-@@ -585,6 +585,7 @@ impl Network {
+@@ -585,20 +585,33 @@ impl Network {
              if d.bus.is_none() && d.ferry.is_none() {
                  // Populate `runs` via `autofill` if a legacy test/builder sets `stops` without touching `runs`.
                  let hint = crate::track::runs::PathHint::Search(super::View::Planned.with_pick(d.pick));
@@ -11948,8 +11949,11 @@ index 20b1b74..a2e57b5 100644
                  if old.is_none() && !d.stops.is_empty() {
                      let empty = d.circuit.runs()[0].is_empty() && d.circuit.runs()[1].is_empty();
                      let stale_clone = !d.exact
-@@ -592,13 +593,23 @@ impl Network {
-                         && d.circuit.runs()[0].iter().map(|s| s.serves).ne(d.stops.iter().copied());
+                         && !crate::track::runs::any_pinned(d.circuit.runs())
+-                        && d.circuit.runs()[0].iter().map(|s| s.serves).ne(d.stops.iter().copied());
++                        && d.circuit.runs()[0].iter().map(|s| s.serves).ne(d.stops.iter().copied())
++                        // MOD: a copy's list can hold a stop of its way back alone
++                        && !d.lists_back_stop(self);
                      if empty || stale_clone {
                          d.circuit.set_runs(self, crate::track::runs::autofill(self, &[vec![], vec![]], &d.stops, d.one_way, hint));
 +                        given = Some(d.stops.clone());
@@ -11972,7 +11976,7 @@ index 20b1b74..a2e57b5 100644
                  self.store_type(d, old.as_ref());
                  if d.exact {
                      crate::track::runs::fill_exact_blanks(self, &mut d.circuit);
-@@ -611,6 +622,14 @@ impl Network {
+@@ -611,6 +624,14 @@ impl Network {
          self.write_line_with_service(id, data, old, running)
      }
  
@@ -11987,7 +11991,7 @@ index 20b1b74..a2e57b5 100644
      /// Put a stored line back verbatim without re-deriving `runs` or `stops` (R102).
      pub(crate) fn put_line_with_service(&mut self, id: u32, data: Option<LineData>, running: bool) -> Result<Option<LineData>, Issue> {
          let old = self.line_data(id);
-@@ -671,6 +690,10 @@ impl Network {
+@@ -671,6 +692,10 @@ impl Network {
                  } else {
                      d.only.iter().copied().filter(|x| super::only_valid(x.1) && all.contains(&x.0)).collect()
                  };
@@ -11998,7 +12002,7 @@ index 20b1b74..a2e57b5 100644
                  self.line_one_way[i] = d.one_way;
                  if is_rail {
                      self.write_line_views(i, true);
-@@ -681,6 +704,10 @@ impl Network {
+@@ -681,6 +706,10 @@ impl Network {
                  }
                  self.line_limit[i] = d.limit;
                  self.line_fare_dist[i] = d.fare_dist;
@@ -12009,7 +12013,7 @@ index 20b1b74..a2e57b5 100644
                  self.line_weekend[i] = d.weekend;
                  self.line_bus[i] = d.bus;
                  if let Some(r) = self.line_bus[i].as_mut() {
-@@ -714,6 +741,7 @@ impl Network {
+@@ -714,6 +743,7 @@ impl Network {
                  self.line_plats[i].clear();
                  self.line_beside[i] = false;
                  self.line_only[i].clear();
@@ -12017,7 +12021,7 @@ index 20b1b74..a2e57b5 100644
                  if self.line_back[i].take().is_some() {
                      self.touch.backs.push(id);
                  }
-@@ -721,6 +749,10 @@ impl Network {
+@@ -721,6 +751,10 @@ impl Network {
                  self.line_kind[i] = LoopKind::None;
                  self.line_limit[i] = 0;
                  self.line_fare_dist[i] = false;
@@ -13387,7 +13391,7 @@ index 7ce0fbf..0fe968e 100644
          }
          let back = self.back.as_ref().filter(|b| !b.path.is_empty() && net.runs_gap(false, [&self.path, &b.path]).is_none())?;
 diff --git a/trainworld/sim/src/track/runs.rs b/trainworld/sim/src/track/runs.rs
-index 2db8278..66a5ead 100644
+index 2db8278..4d45095 100644
 --- a/trainworld/sim/src/track/runs.rs
 +++ b/trainworld/sim/src/track/runs.rs
 @@ -130,6 +130,13 @@ pub(crate) fn path_stands(net: &Network, path: &[PathEntry], node: u32) -> bool
@@ -14047,7 +14051,7 @@ index 2db8278..66a5ead 100644
          let mut stops: Vec<u32> = runs[0].iter().map(|s| s.serves).collect();
          stops.dedup();
          let mut back_only: Vec<u32> = vec![];
-@@ -1484,16 +1864,21 @@ impl LineData {
+@@ -1484,16 +1864,34 @@ impl LineData {
              }
          }
          // (asked last: few lines have such a stop, and every candidate of a hover comes through here)
@@ -14065,6 +14069,19 @@ index 2db8278..66a5ead 100644
 +        !(crate::track::net::line_runs_once(self) || self.exact && !r0_in_r1() || shared_order_differs(net, runs))
 +    }
 +
++    /// MOD: whether `stops` is the list `sync_stops` makes of this line's runs, one with a stop only the way back makes: a line
++    /// copied or pasted whole, whose runs need no filling in from its list.
++    pub(crate) fn lists_back_stop(&self, net: &Network) -> bool {
++        let (out, back_only) = self.listed(net, self.circuit.runs());
++        let mut back: Vec<u32> = self.circuit.runs()[1].iter().rev().map(|s| s.serves).collect();
++        back.dedup();
++        let in_order = |run: &[u32]| {
++            let mut list = self.stops.iter();
++            run.iter().all(|s| list.any(|x| x == s))
++        };
++        !back_only.is_empty() && self.stops.len() == out.len() + back_only.len() && in_order(&out) && in_order(&back)
++    }
++
      /// The stations `sync_stops` would list for this line with `runs`, in no set order.
 -    pub(crate) fn stations(&self, runs: &Runs) -> Vec<u32> {
 -        let (mut stops, back_only) = self.listed(runs);
@@ -14073,7 +14090,7 @@ index 2db8278..66a5ead 100644
          stops.extend(back_only);
          stops
      }
-@@ -1504,7 +1889,11 @@ impl LineData {
+@@ -1504,7 +1902,11 @@ impl LineData {
          // Merge run-1-only stations (e.g. opposite-leg or return-side one-way stops) into `stops` where run 0 passes
          // them, since every reader matches the whole list against each run's path; one it doesn't pass goes just before
          // run 1's neighbouring stop.
@@ -14086,7 +14103,7 @@ index 2db8278..66a5ead 100644
          if !back_only.is_empty() {
              let start = usize::from(exact_closed(&self.circuit.runs()[0]));
              // The way back as the list has it: its stations from the far end of the line, one that is two platforms in a
-@@ -1559,6 +1948,77 @@ impl LineData {
+@@ -1559,6 +1961,77 @@ impl LineData {
          self.stops = stops;
      }
  
@@ -14164,7 +14181,7 @@ index 2db8278..66a5ead 100644
      /// Derive owned `ones` and `plats` from `self.runs` for one `StopRules` borrow.
      pub fn run_rules(&self, net: &Network) -> RunRules {
          RunRules {
-@@ -1569,19 +2029,19 @@ impl LineData {
+@@ -1569,19 +2042,19 @@ impl LineData {
  
      /// Exact and asymmetric returns have their own order. A simple return shares the
      /// line's station rows in reverse, including stations served only on the way out.
@@ -14188,7 +14205,7 @@ index 2db8278..66a5ead 100644
          own_rows(back, |s| s.serves, |s| s.node)
      } else {
          let (mut nodes, mut rows) = service_rows(back, stops, true);
-@@ -1629,7 +2089,7 @@ impl Network {
+@@ -1629,7 +2102,7 @@ impl Network {
              return vec![];
          }
          let i = l as usize;
@@ -18095,10 +18112,10 @@ index 0000000..bcb5dae
 +}
 diff --git a/trainworld/sim/src/track/wasm/one_dir_tests.rs b/trainworld/sim/src/track/wasm/one_dir_tests.rs
 new file mode 100644
-index 0000000..3027a53
+index 0000000..364ee81
 --- /dev/null
 +++ b/trainworld/sim/src/track/wasm/one_dir_tests.rs
-@@ -0,0 +1,122 @@
+@@ -0,0 +1,148 @@
 +//! MOD (one-direction line): an open rail line whose trains carry riders one way only and go back empty.
 +
 +use super::*;
@@ -18219,6 +18236,32 @@ index 0000000..3027a53
 +        assert_eq!(a.toggle_stop(l, x), 0, "exact {exact}, one way {one_way}: {}", a.issues());
 +        assert_eq!(served(&a, l, 0), vec![p, m, x, n, q], "exact {exact}, one way {one_way}");
 +        assert_eq!(served(&a, l, 1), vec![q, p], "exact {exact}, one way {one_way}");
++    }
++}
++
++/// A copy stops where its line does where a stop is for the way back alone: the copy's stops are not filled in again from the
++/// list, which holds that stop too, for both ways (then the copy is refused, or stops there both ways).
++#[test]
++fn a_copy_keeps_the_stop_of_the_way_back() {
++    let (mut a, l, [p, m, n, q]) = rail(2);
++    assert_eq!(a.one_way_stop(l, m), 0, "{}", a.issues());
++    a.w.net.update_line_runs(l, |runs| {
++        runs[0].retain(|s| s.serves != n);
++        runs[1].iter_mut().filter(|s| s.serves == n).for_each(|s| s.one = true);
++    });
++    let runs = |a: &TrackApi, l: u32| [served(a, l, 0), served(a, l, 1)];
++    assert_eq!((runs(&a, l), a.line_stops(l)), ([vec![p, m, q], vec![q, n, p]], vec![p, m, n, q]), "premise: M on the way out, N on the way back");
++    let copy = a.new_line_id();
++    assert_eq!(a.copy_line(l, copy, "copy".into(), None, None, None), 0, "{}", a.issues());
++    assert_eq!((runs(&a, copy), a.line_stops(copy)), (runs(&a, l), a.line_stops(l)));
++    assert_eq!((a.line_path(copy), a.line_back_path(copy), a.line_broken(copy)), (a.line_path(l), a.line_back_path(l), false));
++    // a new line given another list than its stops make is still filled in from the list
++    for list in [vec![p, m, n], vec![m, p, n, q]] {
++        let mut d = a.w.net.line_data(l).unwrap();
++        d.stops = list.clone();
++        let other = a.new_line_id();
++        a.w.net.set_line(other, Some(d)).unwrap();
++        assert_eq!(runs(&a, other)[0], list);
 +    }
 +}
 diff --git a/trainworld/sim/src/track/wasm/oneleg_tests.rs b/trainworld/sim/src/track/wasm/oneleg_tests.rs
