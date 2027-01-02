@@ -1,9 +1,9 @@
 diff --git a/MOD-custom-timetable.md b/MOD-custom-timetable.md
 new file mode 100644
-index 0000000..45bcf5c
+index 0000000..b769c91
 --- /dev/null
 +++ b/MOD-custom-timetable.md
-@@ -0,0 +1,379 @@
+@@ -0,0 +1,401 @@
 +# Pachimon mod（時刻表カスタマイズ・端末間同期・区間の収支・走行中の列車・信号場・観光路線 ほか）
 +
 +路線の停車地を1つ選び、そこを発車する時刻を自由に入力すると、列車（バス・フェリーも）がその時刻ちょうどに発車するようになる mod です。時刻表は曜日・祝日ごとに最大7通り作れます。
@@ -219,6 +219,8 @@ index 0000000..45bcf5c
 +- **見積もり**：実際に測れる値から計算します。
 +  - 需要の計算ワーカーと時計ワーカーの WASM メモリを使います。路線網に比例して増えるページ側のメモリは、時計ワーカーの約 4.1 倍として数えます。
 +    - iPhone 相当のエミュレーションで実測（レンダラーの PSS）に合わせました。新規ゲームは 507 MB、501 日目の東京のセーブは 829 MB でした。
++    - 時計ワーカーがゲームを開いた後に増えた分は、そのままの大きさで数えます。大半は、路線の経路を探す間だけ使って返せない分で、ページ側は増えないためです。
++  - 移動の計算を止めて開いたゲーム（予期しない停止の後など）でも見積もります。計算ワーカーの分は 0 です。
 +  - スマホ以外では、設定の「メモリ」欄の見積もりのほうが大きければそちらを使います。
 +  - Chrome ではページの JS ヒープの割合も見ます。
 +  - 直近 10 秒の増え方から 6 秒先を予測し、その予測でも判定します。
@@ -266,6 +268,25 @@ index 0000000..45bcf5c
 +  - `?memoryGuardGB=節約,危険`（GB）で線を変えられます。上限は危険の 8% 上になります。
 +  - `?memoryGuard=0` で無効になります。
 +  - `?debug=1` のときは、`twMemoryGuard` で見積もりを読めます。
++
++## 編集で使うメモリ
++
++大きなゲームでは、移動の計算を止めていても、駅を1つ置くたびに数百 MB のメモリを一時的に使い、スマホではタブごと落とされることがありました。次のように減らしています。
++
++- **変わったところだけ並べ直す**（`workers/linePlaces.ts`）：地図の上で並んで走る路線の位置は、本家では編集のたびにすべての路線で計算し直します。この mod では、変えた路線と、そのそば（約 4〜8 km 以内）でつながっている路線だけを計算し直します。結果は、すべて計算し直した場合と同じです。
++- **使い終えたデータをすぐ片付ける**（`workers/collect.ts`、iPhone・iPad の Safari だけ）：Safari は、使い終えたデータが、使っているデータと同じくらいたまるまで片付けません。大きなゲームでは、これだけで 400 MB ほどになります。編集の結果を画面に渡した直後などに、片付けを始めさせます。
++  - そのための命令はありませんが、WebAssembly のメモリを作ると、その数に応じて片付けが始まります。空のメモリを1つ作って、始めさせます。効いていないときは、数を増やします。
++  - iPhone・iPad では、編集の後の並べ直しも1秒待ってから始めます（前の片付けが済んでから）。それまでは、元の位置で描きます。
++- **列車シミュレーションの WASM は1回だけ組み立てる**：時計ワーカーと並べ直しのワーカーで、同じものを使います。
++- 変わっていない駅舎の形は、編集のたびに送り直しません。
++
++79 路線・689 駅のゲームで、移動の計算を止めて測った結果です（Safari と同じエンジン、iPhone と同じ設定。地図を描く分は含みません）。
++
++| | 以前 | 今 |
++|---|---|---|
++| 駅を6つ置いたときの最大 | 1,319 MB | 883 MB |
++| 線路・路線・停車駅を32回編集したときの最大 | 1,766 MB | 1,176 MB |
++| ゲームを開くときの最大 | 1,201 MB | 1,099 MB |
 +
 +## 終点で折り返す向き
 +
@@ -378,6 +399,7 @@ index 0000000..45bcf5c
 +  - `public/debug-overlay.js`（新規）, `index.html`：`?debug=1`
 +  - `game/panicRecord.ts`（新規）, `game/panicRecord.test.ts`（新規）, `ui/PanicRecord.tsx`（新規）, `workers/clockClient.ts`, `main.ts`, `ui/style-main.css`：列車シミュレーションのエラーの記録
 +  - `map/trainGuard.ts`, `map/networkEval.test.ts`：地図の上で待たせる列車
++  - `workers/collect.ts`（新規）, `workers/linePlaces.ts`, `workers/linePlacesPart.test.ts`（新規）, `workers/railPolylines.ts`, `workers/clockMain.ts`, `workers/clockPost.ts`, `workers/clock.worker.ts`, `workers/clockClient.ts`, `workers/slots.ts`, `workers/protocolEdits.ts`, `map/network.ts`, `map/buildingFloors.ts`：編集で使うメモリ
 +  - `i18n/messages/*.json`, `i18n/messages/ja.json`, `i18n/context.json`, `i18n/sources/ja.json`
 +
 +## ライセンス
@@ -719,10 +741,10 @@ index 9ace4f1..eaa0718 100644
  }
 diff --git a/trainworld/app/src/game/memoryGuard.ts b/trainworld/app/src/game/memoryGuard.ts
 new file mode 100644
-index 0000000..16189c5
+index 0000000..bfe81b8
 --- /dev/null
 +++ b/trainworld/app/src/game/memoryGuard.ts
-@@ -0,0 +1,238 @@
+@@ -0,0 +1,248 @@
 +// MOD (memory guard): keep a game from running the tab out of memory, which the browser answers by killing the tab (iOS
 +// reloads it; game/oomRetry.ts then opens the game again with less). Every second the tab's memory is estimated from
 +// what is measured (each demand worker's and the clock worker's WASM) and, off phones, from the fit Settings' Memory row shows (`liveBytes`), whichever is more; where it is heading, from
@@ -741,7 +763,7 @@ index 0000000..16189c5
 +import { signal } from "@preact/signals";
 +import { clock } from "./clock";
 +import { lastSaved } from "./money";
-+import { demandStopped, gameLoadSeq, gameReady } from "./loading";
++import { demandStopped, gameLoadSeq, gameReady, tripsOff } from "./loading";
 +import { demandWorkersWasmMB, limitDemandMemory, relieveDemandMemory, relievePausedDemand } from "../workers/demandClient";
 +import { saveSoon } from "../workers/clockClient";
 +import { liveBytes } from "../workers/liveMemory";
@@ -782,6 +804,10 @@ index 0000000..16189c5
 + * clock WASM and 41 of demand, a 501-day Tokyo game 829 MB with 83 and 57; the same game on desktop Chrome took 1,060
 + * with 97 and 240, which the fit puts at 1,070. */
 +const PAGE_BASE = 430 * MB, PER_CLOCK = 4.1;
++/** the clock worker's WASM this long after a game came into play, 0 before: what it opened with. The network has made that
++ * much; what it grows by later is mostly room a search took for a moment (WASM gives none back), and counts as itself. */
++const OPENED_MS = 10_000;
++let clockOpened = 0, readyAt = 0;
 +
 +export type GuardNote = { kind: "paused" | "failed" | "tight"; at: number };
 +/** the note over the map, null when none */
@@ -804,18 +830,22 @@ index 0000000..16189c5
 +type ChromeMemory = { usedJSHeapSize: number; totalJSHeapSize: number; jsHeapSizeLimit: number };
 +const chromeMemory = () => (performance as Performance & { memory?: ChromeMemory }).memory;
 +
++/** the demand workers' WASM, MB; none run in a game opened without trips, and null before they have said */
++const demandMB = () => demandWorkersWasmMB() ?? (tripsOff.peek() ? { solving: [], aux: 0 } : null);
++
 +/** bytes the tab takes, from what is measured: the demand workers' WASM, and the clock worker's for what grows with the
 + * network; null before the demand workers have said */
 +function measured(): number | null {
-+  const w = demandWorkersWasmMB();
++  const w = demandMB();
 +  if (w === null) return null;
-+  return PAGE_BASE + (w.solving.reduce((a, m) => a + m, 0) + w.aux) * MB + PER_CLOCK * clockWasmBytes.peek();
++  const now = clockWasmBytes.peek(), opened = clockOpened ? Math.min(clockOpened, now) : now;
++  return PAGE_BASE + (w.solving.reduce((a, m) => a + m, 0) + w.aux) * MB + PER_CLOCK * opened + (now - opened);
 +}
 +
 +/** bytes the tab takes, as the guard judges it (Settings' Memory row off phones, or what is measured if more); null
 + * before the demand workers have said */
 +export function tabBytes(): number | null {
-+  const w = demandWorkersWasmMB(), m = measured();
++  const w = demandMB(), m = measured();
 +  if (w === null || m === null) return null;
 +  return tabLimited() ? m : Math.max(m, liveBytes(w.solving.map((x) => x * MB), w.aux * MB));
 +}
@@ -872,7 +902,9 @@ index 0000000..16189c5
 +}
 +
 +function check() {
-+  const est = tabBytes(), now = performance.now(), { tight, critical, hard } = lines();
++  const now = performance.now(), { tight, critical, hard } = lines();
++  if (!clockOpened && readyAt && now - readyAt >= OPENED_MS) clockOpened = clockWasmBytes.peek();
++  const est = tabBytes();
 +  // every demand worker kept below the tab's limit while the game is in play (a load has its own answer to a worker out
 +  // of memory, game/oomRetry.ts), but not for a while after one failed: the pause and the smaller pool answer that
 +  const play = gameReady.peek() && !demandStopped.peek();
@@ -934,8 +966,8 @@ index 0000000..16189c5
 +  setInterval(check, CHECK_MS);
 +  // for checks: the figures the guard goes by
 +  if (new URLSearchParams(location.search).has("debug")) (globalThis as { twMemoryGuard?: unknown }).twMemoryGuard = { tabBytes, measured, lines, clockWasm: () => clockWasmBytes.peek(), level: () => memoryLevel.peek(), slow: () => memorySlow.peek(), saved: () => lastSaved.peek() };
-+  // another game: its own figures
-+  gameReady.subscribe((ready) => { if (!ready) { pausedByGuard = false; pausedAt = 0; seen.length = 0; memoryLevel.value = 0; memoryNote.value = null; } });
++  // another game: its own figures (and what loading it took is no sign of what playing it will)
++  gameReady.subscribe((ready) => { clockOpened = 0; readyAt = ready ? performance.now() : 0; seen.length = 0; if (!ready) { pausedByGuard = false; pausedAt = 0; memoryLevel.value = 0; memoryNote.value = null; } });
 +  // (another game's load is judged afresh, from its own figures)
 +  gameLoadSeq.subscribe(() => { seen.length = 0; setSlow(0, null); });
 +  // a worker out of memory pauses at once, not at the next check
@@ -2291,7 +2323,7 @@ index a78275c..d205611 100644
    "updates.v06Change67": "i tram portano 120 passeggeri per sezione (prima 160) e affrontano curve più strette e rampe un po’ più ripide",
    "updates.v06Change68": "le fermate del tram costano $4 Mln a livello del suolo (prima $2 Mln), e molto di più se sopraelevate o sotterranee",
 diff --git a/trainworld/app/src/i18n/messages/ja.json b/trainworld/app/src/i18n/messages/ja.json
-index a6d1888..b956cba 100644
+index a6d1888..f543815 100644
 --- a/trainworld/app/src/i18n/messages/ja.json
 +++ b/trainworld/app/src/i18n/messages/ja.json
 @@ -1645,7 +1645,7 @@
@@ -2330,7 +2362,7 @@ index a6d1888..b956cba 100644
 +  "memoryGuard.paused": "メモリが足りなくなりそうなため、一時停止して計算のメモリを整理しています。空きができると自動で再開します。保存して再読み込みするとメモリがすべて空きます。",
 +  "memoryGuard.resume": "再開",
 +  "memoryGuard.tight": "メモリ節約中：クラッシュしないよう、計算と読み込みをゆっくり進め、ゲームの速さも抑えています。",
-+  "panicRecord.text": "列車シミュレーションで起きたエラーの記録です。コピーして送ると、原因を調べる手がかりになります。",
++  "panicRecord.text": "エラーの記録です。コピーして送ると、原因を調べる手がかりになります。",
 +  "settingsTab.redRelief": "赤色立体図",
 +  "settingsTab.redReliefTip": "国土地理院の赤色立体地図（日本のみ）",
 +  "statusTag.heldOffscreen": "画面外の変更は計算を保留中",
@@ -3056,6 +3088,22 @@ index e0dc83a..3d0929b 100644
  };
  
  function afterEditSound(op: EditOp, a: EditAnswer) {
+diff --git a/trainworld/app/src/map/buildingFloors.ts b/trainworld/app/src/map/buildingFloors.ts
+index bf49998..7c1a590 100644
+--- a/trainworld/app/src/map/buildingFloors.ts
++++ b/trainworld/app/src/map/buildingFloors.ts
+@@ -344,9 +344,10 @@ export class BuildingFloors {
+ 
+   /** The network's buildings (renderer.ts, on each network). */
+   setNetwork(buildings: readonly BuildingDraw[] | undefined) {
++    const same = buildings === this.buildings; // (MOD: the very list, while none is drawn otherwise; workers/clockPost.ts)
+     this.buildings = buildings ?? [];
+     this.hallKey = "";
+-    if (this.gl) this.upload();
++    if (this.gl && !same) this.upload();
+   }
+ 
+   /** The building being reshaped, left to its tool. */
 diff --git a/trainworld/app/src/map/curvedTerminus.test.ts b/trainworld/app/src/map/curvedTerminus.test.ts
 index 332592e..a522d93 100644
 --- a/trainworld/app/src/map/curvedTerminus.test.ts
@@ -3490,6 +3538,19 @@ index e43f348..8bedb2d 100644
    // T-3998: compact mode opens the credits when the control is added; fold them before the first frame
    container.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
    // T-1907, T-2031: only a mouse drag turns the map (followRotation); fingers and keys neither turn
+diff --git a/trainworld/app/src/map/network.ts b/trainworld/app/src/map/network.ts
+index 6e6dd62..f30e3dd 100644
+--- a/trainworld/app/src/map/network.ts
++++ b/trainworld/app/src/map/network.ts
+@@ -417,7 +417,7 @@ export function localNetwork(n: NetworkBuffers<Float64Array>, edges: Pick<Networ
+     plannedStations: plannedStations && { ...plannedStations, st: local(plannedStations.st, 3) },
+     extraBoxes: extraBoxes && { ...extraBoxes, st: local(extraBoxes.st, 3) },
+     stationWedges: stationWedges?.map(w => ({ ...w, outer: local(w.outer, 2, Infinity), inner: local(w.inner, 2, Infinity) })),
+-    buildings: buildings?.map(b => ({
++    buildings: same.includes("buildings") ? undefined /* (MOD) */ : buildings?.map(b => ({
+       ...b, hall: hallAt(b.hall), corners: local(b.corners, 2, Infinity), shops: local(b.shops, SHOP_STRIDE, Infinity), cells: local(b.cells, CELL_STRIDE, Infinity),
+     })),
+   };
 diff --git a/trainworld/app/src/map/networkEval.test.ts b/trainworld/app/src/map/networkEval.test.ts
 index 4f05a43..e5323ad 100644
 --- a/trainworld/app/src/map/networkEval.test.ts
@@ -6379,10 +6440,10 @@ index ae4c295..e40f382 100644
  .stops li.guess-out { display: none; }
  .stops li.adding::after { opacity: 0.45; }
 diff --git a/trainworld/app/src/ui/style-main.css b/trainworld/app/src/ui/style-main.css
-index 753d1bf..21fdb02 100644
+index 753d1bf..1ae4ab6 100644
 --- a/trainworld/app/src/ui/style-main.css
 +++ b/trainworld/app/src/ui/style-main.css
-@@ -165,6 +165,12 @@ button.status-tag:hover { background: var(--shade); color: var(--text); }
+@@ -165,6 +165,13 @@ button.status-tag:hover { background: var(--shade); color: var(--text); }
  /* T-2657: demand stopped for good, stacked under any top-centre bar; the error is the small line under it */
  .demand-stopped-note { position: relative; z-index: 8; zoom: var(--ui, 1); width: max-content; max-width: calc(100% - 20px);
    padding: 8px 10px; background: var(--bg); border: 1px solid var(--bad); color: var(--text); font-size: 13px; }
@@ -6392,10 +6453,11 @@ index 753d1bf..21fdb02 100644
 +/* MOD (failure record) */
 +.panic-record { max-width: min(560px, calc(100% - 20px)); }
 +.panic-record pre { margin: 6px 0 0; max-height: 7.2em; overflow: auto; font-size: 10px; line-height: 1.2; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
++@container map-column (max-width: 820px) { .panic-record pre { max-height: 3.6em; } }
  /* T-2802, T-7713: the startup notes, stacked over the tool notes in #tools; taps go through the words, only the buttons
     take them. Lowest in the stack, a note clears the trouble and attribution buttons in the corner. */
  .no-market-note { margin-bottom: 6px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
-@@ -1001,3 +1007,22 @@ html.no-blueprints .stn-label.plan { display: none; }
+@@ -1001,3 +1008,22 @@ html.no-blueprints .stn-label.plan { display: none; }
    #topbar .clock { justify-self: start; }
    #topbar .clock-text { justify-content: flex-start; }
  }
@@ -6490,10 +6552,20 @@ index 0fc1fe9..bdec962 100644
 +.live-trains .live-row { cursor: pointer; }
 +.live-trains .live-row:hover td { background: rgba(128,128,128,.12); }
 diff --git a/trainworld/app/src/workers/clock.worker.ts b/trainworld/app/src/workers/clock.worker.ts
-index 650d82d..663a277 100644
+index 650d82d..5604663 100644
 --- a/trainworld/app/src/workers/clock.worker.ts
 +++ b/trainworld/app/src/workers/clock.worker.ts
-@@ -30,7 +30,7 @@ import { isBorderPair, isBorderValue, isMercTrack, isNewerError, SAVE_LEVEL, rea
+@@ -10,8 +10,7 @@ import { checkPlaceLayout } from "../map/linePlace";
+ // Every edit answers with an "edited" message and, if it applied, a new "state".
+ 
+ import init, { set_heap_step, TrackApi } from "../wasm/track/sim"; // the track model only (T-051)
+-import trackWasmUrl from "../wasm/track/sim_bg.wasm?url";
+-import { initWasm } from "./wasmInit";
++import { setCollects } from "./collect"; // MOD
+ import { anchor, makeAnchor, setAnchor } from "../map/geo";
+ import { isCity, zonesTouching } from "../game/cities";
+ import { setDataBase } from "../game/dataBase";
+@@ -30,7 +29,7 @@ import { isBorderPair, isBorderValue, isMercTrack, isNewerError, SAVE_LEVEL, rea
  import type { EditOp, PreviewBox, RouteAsk, StationAt, ToClock } from "./protocol";
  import { stampAll } from "./cloud";
  import { isMemoryFailure, loadFailKey } from "../game/loadText";
@@ -6502,7 +6574,28 @@ index 650d82d..663a277 100644
  import { setChannel } from "../game/trackBuild";
  import { setPublished } from "../game/localExtras";
  import { answerAt } from "./clockFollowUpOrder";
-@@ -509,7 +509,12 @@ function failAnswer(msg: ToClock, issues: string[] = ["Internal"]) { // i18n-ign
+@@ -44,7 +43,7 @@ import { dropKeptSuperseded, EARLY_WAIT_MS, followUp, followUpState, goesAhead,
+ import { blocksIn, blueprintPolylines, ensureBlocks, ensureMasks, ensureStreets, fetchWater, groundForBlueprint, groundState, masksComplete, masksForClip, masksIn, nodePoints, pumpBlocks, retryGroundNow, roadFeed, roadsUnder, routePoints, terrainIndexIntoModel, tintSent, VIEW_MARGIN_M, VIEW_SPAN_M, wakeStale, withMasks, worldWaterIntoModel, zonesOfPoints } from "./clockGround";
+ import { STATION_BOX_HEADER, STATION_PICK_HEADER, STATION_PICK_STRIDE } from "./infoRows";
+ import { forget, game, mainState, planeToLocal, planStands, previewMarkRows, redrawNetwork, restart, rowsCanGo, sendRows, sendState, takePlaces, takeTrafficWidths } from "./clockMain";
+-import { whenPlaced, type PlacePass } from "./linePlaces";
++import { trackModule, whenPlaced, type PlacePass } from "./linePlaces";
+ import { bookTrains, canSettle, gameNow, moneyState, sendCash, sendMoney, serviceLeadS, settle, todayState } from "./clockMoney";
+ import { regionEntries } from "./ledgerStore";
+ import { afterLoadPanic, EDIT_UNDONE, failOpen, kept, keepIfDue, noteApplied, noteUnjournalled, quiet, isPanic, keep, MODEL_DOWN, MODEL_RESTORED, newModel, panicDetail, panicLater, panicNow, panicState, panicWhy, recover, repairPending, stopModel } from "./clockPanic";
+@@ -288,8 +287,10 @@ async function dispatch(msg: ToClock) {
+     cs.initIncoming = !!msg.pending;
+     ready = (async () => {
+       const t0 = performance.now();
+-      cs.freezeMemory = (await initWasm(trackWasmUrl, () => init(),"clock worker")).memory; // i18n-ignore
++      // (MOD: on the module the lines' layouts start from too, held and compiled once)
++      cs.freezeMemory = (await init({ module_or_path: await trackModule("clock worker") })).memory; // i18n-ignore
+       if (msg.heapStep) set_heap_step(msg.heapStep);
++      setCollects(!!msg.collect); // MOD
+       // T-4014: a track model built from other sources than this page (a stale WASM build) would write saves the page
+       // refuses as newer, or label newer bytes as its own
+       if (TrackApi.save_level() !== SAVE_LEVEL) console.error(`T-4014: the track model's save level ${TrackApi.save_level()} is not the page's ${SAVE_LEVEL}; rebuild the WASM`); // i18n-ignore: console text
+@@ -509,7 +510,12 @@ function failAnswer(msg: ToClock, issues: string[] = ["Internal"]) { // i18n-ign
  /** wall ms of the tick that first saw the game unsaved (0: saved): the three-period fallback counts from it, so the
   * first edit after a long quiet stretch still waits for a quiet moment */
  let unsavedSince = 0;
@@ -6515,7 +6608,7 @@ index 650d82d..663a277 100644
    // T-4272: nor while answered edits owe their services, or the cars bought for them are off the ledger (an edit's
    // follow-up works them out and books them within a few tasks)
    if (!cs.api || cs.api.owed_left()) return;
-@@ -520,7 +525,7 @@ function tick() {
+@@ -520,7 +526,7 @@ function tick() {
    else if (!unsavedSince) unsavedSince = Date.now();
    const due = saves.due || Date.now() - saves.savedAt >= AUTOSAVE_MS;
    if (saves.dirty && due && (quiet() || Date.now() - unsavedSince >= 3 * AUTOSAVE_MS)) void autosave();
@@ -6524,7 +6617,7 @@ index 650d82d..663a277 100644
    noteUnsaved();
  }
  
-@@ -934,6 +939,10 @@ type MessageHandlers = {
+@@ -934,6 +940,10 @@ type MessageHandlers = {
  };
  
  const MESSAGE_HANDLERS: MessageHandlers = {
@@ -6536,7 +6629,7 @@ index 650d82d..663a277 100644
      cs.opened = [...msg.zones];
      saves.dirty = true;
 diff --git a/trainworld/app/src/workers/clockClient.ts b/trainworld/app/src/workers/clockClient.ts
-index 1e623e5..c6b69ba 100644
+index 1e623e5..352468a 100644
 --- a/trainworld/app/src/workers/clockClient.ts
 +++ b/trainworld/app/src/workers/clockClient.ts
 @@ -7,6 +7,8 @@ import type { ProfileMeta } from "../map/profiles";
@@ -6548,15 +6641,18 @@ index 1e623e5..c6b69ba 100644
  import { batch, effect, signal } from "@preact/signals";
  import { backPathOf } from "../map/runRows";
  import { clock } from "../game/clock";
-@@ -62,6 +64,7 @@ import { onOutlinesUpdate, outlinesUnavailable, packedOutlinesNow, type PackedOu
+@@ -60,8 +62,10 @@ import { DATA_BASE, dataUrl, TERRAIN_BASE } from "../game/dataBase";
+ import { serveDataFiles } from "../game/dataFiles";
+ import { onOutlinesUpdate, outlinesUnavailable, packedOutlinesNow, type PackedOutlines } from "../map/coarseOutlines";
  import { heapStep } from "./deviceMemory";
++import { collects, collectSoon } from "./collect"; // MOD
  import { startFiles } from "./startFiles";
  import { askBeforeLeaving, keepStorage } from "../game/saveSafety";
 +import { clockWasmBytes } from "./memoryPressure";
  import { afterPaint, BUSY_MS, expectedMs, hideBusy, learnBusy, showBusy } from "../game/busy";
  import { addTerrainGrid, dropTerrainGrids, groundNet, setTerrainIndex } from "../game/terrain";
  import { addTownOutline, clearTownOutlines } from "../map/townArea";
-@@ -121,7 +124,7 @@ function answer(h: Waiting, d: Float64Array) {
+@@ -121,7 +125,7 @@ function answer(h: Waiting, d: Float64Array) {
   * for it (at most POLL_REST_MAX_MS), so they take at most a third of the worker. The rest paces repeats: a panel's first
   * ask, `fresh` (ui/useClockQuery.ts `useFirstAsk`), goes at once (T-5631). */
  const POLL_READS = new Set<ClockQ["what"]>(["today", "pastFares", "linesPeriods", "linePeriods", "lineCrowdingDetail", "lineAccount", "lineHeld", "lineDelays", "lineFollowSegments", "lineWaits", "lineMarks", "lineStopPicks",
@@ -6565,7 +6661,16 @@ index 1e623e5..c6b69ba 100644
    "flyover", "blueprintQuote", "blueprintPieces", "movePlanGroups", "constructCost", "lineAlight"]);
  const POLL_REST = 2;
  const POLL_REST_MAX_MS = 3000;
-@@ -267,6 +270,10 @@ export function postModded(why: string[]) {
+@@ -249,6 +253,8 @@ const STATE_MS_GUESS: Record<StateKind, number> = { load: 0.06, redraw: 0.012, n
+ 
+ /** The longest a state waits for its trips (T-648, `ClockClient.receive`), ms. */
+ const HOLD_MS = 250;
++/** MOD: after a state is taken, when what the last one left is let go (workers/collect.ts): its panels and map are drawn by then */
++const TAKEN_MS = 300;
+ 
+ let current: ClockClient | null = null;
+ 
+@@ -267,6 +273,10 @@ export function postModded(why: string[]) {
    moddedWhy = why;
    current?.post({ kind: "modded", why });
  }
@@ -6576,7 +6681,24 @@ index 1e623e5..c6b69ba 100644
  /** T-1822: keep the Getting started card's progress in the save. */
  export function saveDrawings(lines: number[][]) {
    current?.post({ kind: "drawings", lines });
-@@ -1142,6 +1149,7 @@ export class ClockClient {
+@@ -513,7 +523,7 @@ export class ClockClient {
+     const files = new MessageChannel();
+     serveDataFiles(files.port1);
+     // (first, before any message posted ahead of the start)
+-    this.waiting.unshift([{ kind: "init", browserCurrency: display.peek().currency, pack: dataUrl(this.cityId), terrain: TERRAIN_BASE, data: DATA_BASE, files: files.port2, fresh, testPage: this.testPage, slot, newSlot: choice.newSlot, backupMs, game: choice.game, pending: choice.pending, patch: this.patchMode, guide: !guideFinished.peek(), maskWaitMs, heapStep: heapStep(), published, channel, ...(INVARIANTS_ON ? { invariants: true } : {}) } satisfies ToClock, [files.port2, ...(choice.game?.real ?? []).map((p) => p.save)]]);
++    this.waiting.unshift([{ kind: "init", browserCurrency: display.peek().currency, pack: dataUrl(this.cityId), terrain: TERRAIN_BASE, data: DATA_BASE, files: files.port2, fresh, testPage: this.testPage, slot, newSlot: choice.newSlot, backupMs, game: choice.game, pending: choice.pending, patch: this.patchMode, guide: !guideFinished.peek(), maskWaitMs, heapStep: heapStep(), collect: collects() /* (MOD) */, published, channel, ...(INVARIANTS_ON ? { invariants: true } : {}) } satisfies ToClock, [files.port2, ...(choice.game?.real ?? []).map((p) => p.save)]]);
+     // T-2802, T-984: send loaded realm outlines to the clock worker as they arrive (and null if unavailable)
+     let sentOutlines: PackedOutlines | null | undefined;
+     const sendOutlines = () => {
+@@ -1043,6 +1053,7 @@ export class ClockClient {
+     const t0 = performance.now();
+     this.atAnchor(msg.state, () => this.applyState(msg));
+     this.lastStateMs = performance.now() - t0;
++    if (!msg.state.rows) collectSoon(TAKEN_MS); // MOD
+     if (this.fitState) {
+       this.fitState = false;
+       fitView.value++;
+@@ -1142,6 +1153,7 @@ export class ClockClient {
        case "recovered":
          console.error("clock worker:", msg.detail);
          noteClockTrouble(msg.down ? "panic, model down" : "panic, rebuilt", msg.detail, undefined, msg.down); // i18n-ignore
@@ -6584,7 +6706,7 @@ index 1e623e5..c6b69ba 100644
          breakRun(); // T-4311: a rebuilt model may lack the node a track run goes on from
          if (msg.down) {
            pendingClear();
-@@ -1276,6 +1284,7 @@ export class ClockClient {
+@@ -1276,6 +1288,7 @@ export class ClockClient {
          this.fitNext = false;
          const opened = !msg.error && msg.reason !== "rebuilt";
          if (opened) clearClockTroubles();
@@ -6592,7 +6714,7 @@ index 1e623e5..c6b69ba 100644
          const realLoad = msg.from !== "new" && opened;
          this.checkLegacyState = realLoad && !msg.skipLegacyPrompt;
          legacyPromptPending.value = false;
-@@ -1331,6 +1340,9 @@ export class ClockClient {
+@@ -1331,6 +1344,9 @@ export class ClockClient {
        case "unsaved":
          askBeforeLeaving(msg.on);
          break;
@@ -6602,7 +6724,7 @@ index 1e623e5..c6b69ba 100644
        case "copied":
          resolveCopy(msg.seq, { ok: msg.ok, left: msg.left, why: msg.why });
          break;
-@@ -1629,6 +1641,7 @@ export class ClockClient {
+@@ -1629,6 +1645,7 @@ export class ClockClient {
      // T-4145: an undo names the newest edit still out, so it takes back nothing when that one is refused
      if ((op.op === "undo" || op.op === "redo") && op.after === undefined && this.pending.size) op = { ...op, after: Math.max(...this.pending.keys()) };
      pendingSent(seq, op, this.pending.size === 0, early === "rows");
@@ -6737,10 +6859,34 @@ index e207f29..cb046e1 100644
    legacyAsked: "flush",
    typesAsked: "flush",
 diff --git a/trainworld/app/src/workers/clockMain.ts b/trainworld/app/src/workers/clockMain.ts
-index 19fe008..bbe0046 100644
+index 19fe008..0750a15 100644
 --- a/trainworld/app/src/workers/clockMain.ts
 +++ b/trainworld/app/src/workers/clockMain.ts
-@@ -1187,10 +1187,10 @@ function lineWayWorld(lines: readonly ClockLine[]): Map<number, Float64Array[]>
+@@ -17,6 +17,7 @@ import { PlatformLines } from "./platformLines";
+ import { parseMovePlan } from "../map/movePlan";
+ import type { CapacityMarker, ClockEdge, ClockLine, ClockNode, ClockState, LineRails, TrafficWidths } from "./protocol";
+ import { askPlaces, placeFigures, setTrafficWidths, settlePass, type PlacePass } from "./linePlaces";
++import { collectSoon } from "./collect"; // MOD
+ import { keepPlaces, lineRailsOf, linesById, railReach, railsByPiece, sameRails, withPlannedSlots, type PlaneRails } from "./railPolylines";
+ import type { HeldBox } from "../game/types";
+ import { nodeAsPlanned, parseHeldRails } from "./heldRails";
+@@ -616,6 +617,7 @@ function lineLists(a: TrackApi, lines: readonly ClockLine[]): ReadonlyMap<number
+ /** Keep a finished layout's places. Whether the page is owed them: a line is drawn elsewhere, or for newer riders. */
+ export function takePlaces(pass: PlacePass): boolean {
+   const figures = placeFigures, moved = settlePass(lineRails, pass, worldOf);
++  collectSoon(); // MOD
+   for (const [id, lr] of moved) lineRails.set(id, lr);
+   return moved.size > 0 || figures !== placeFigures;
+ }
+@@ -973,6 +975,7 @@ export function restart(t: number, from: "autosave" | "file" | "new", source?: "
+   clearTimeout(snapTimer);
+   takeSnapWhy();
+   send({ kind: "snapshot", snapshot: buildSnapshot(), why: "load" });
++  collectSoon(1000); // MOD
+ }
+ 
+ /** the last build's pieces of the renderer's buffers (T-496) */
+@@ -1187,10 +1190,10 @@ function lineWayWorld(lines: readonly ClockLine[]): Map<number, Float64Array[]>
    };
    for (const l of lines) {
      const rr = l.runRows;
@@ -6753,6 +6899,42 @@ index 19fe008..bbe0046 100644
        wayWorldCache.set(rr, pts);
      }
      (out ??= new Map()).set(l.id, pts);
+diff --git a/trainworld/app/src/workers/clockPost.ts b/trainworld/app/src/workers/clockPost.ts
+index 22863af..c038066 100644
+--- a/trainworld/app/src/workers/clockPost.ts
++++ b/trainworld/app/src/workers/clockPost.ts
+@@ -22,6 +22,7 @@ import { sameBytes, sameNumbers } from "../same";
+ import { complexOfNodes } from "./clockDemand";
+ import { drawnNode, diagramIn, markerRows, pathsAllMoved, pathsMoved, pathsPosted, rowEnv, stateRows } from "./clockMain";
+ import { cs, send } from "./clockState";
++import { collectSoon } from "./collect"; // MOD
+ import { workedState } from "./clockWorked";
+ 
+ // ---------------------------------------------------------------- the network diagram's graph (T-2159)
+@@ -227,13 +228,16 @@ export function netForPost(n: NetworkBuffers<Float64Array>, scratch?: NetworkBuf
+   const { edgePts: pts, edgeDraw: draw, strokePieces } = n;
+   const prev = posted.net, whole = !n.patch || !prev || prev.serial !== n.patch.base;
+   const pieces = strokePieces!;
+-  const ts0 = performance.now(), same: SameField[] = [];
++  const ts0 = performance.now(), same: (SameField | "buildings")[] = [];
+   if (!whole) for (const k of SAME_FIELDS) {
+     const v = n[k], was = prev[k];
+     if (!v) continue;
+     const clean = fault === "posted" || writesOf(was) === (posted.writes.get(k) ?? 0);
+     if (clean && (k === "phases" ? was === v : sameBytes(was, v))) same.push(k);
+   }
++  // MOD: the station buildings too while each is drawn as it was (map/buildingNet.ts keeps the object): the insides of a few
++  // hundred are 5 MB, copied piece by piece with every state
++  if (!whole && n.buildings && n.buildings.length === prev.buildings?.length && n.buildings.every((b, i) => b === prev.buildings![i])) same.push("buildings");
+   const out = localNetwork(n, whole ? localEdges(n) : { edgePts: new Map() }, same);
+   // Transfer only disposable arrays. Projected positions already have their own storage.
+   for (const k of SAME_FIELDS) {
+@@ -507,4 +511,5 @@ export function postState(s: ClockState, transfer: Transferable[]) {
+   const delta = { edges: { ids: de.ids, rows: de.rows }, nodes: { ids: dn.ids, rows: dn.rows }, lines: { ids: dl.ids, rows: dl.rows } };
+   send({ kind: "state", state: { ...s, ...money, edges: [], nodes: [], lines: [], delta, touched, ...(full ? { checkRows: full } : {}) }, ...(import.meta.env.DEV ? { timing: { ...cs.timing } } : {}) }, transfer);
+   cs.timing.pSend = performance.now() - t2;
++  collectSoon(); // MOD
+ }
 diff --git a/trainworld/app/src/workers/clockQueries.ts b/trainworld/app/src/workers/clockQueries.ts
 index c1b3deb..94bc2c0 100644
 --- a/trainworld/app/src/workers/clockQueries.ts
@@ -6971,6 +7153,59 @@ index ff75efb..ac6b6fa 100644
        await writeSync(key, { ...rec, error: WHY_TOO_BIG });
        return "failed";
      }
+diff --git a/trainworld/app/src/workers/collect.ts b/trainworld/app/src/workers/collect.ts
+new file mode 100644
+index 0000000..22cd0e1
+--- /dev/null
++++ b/trainworld/app/src/workers/collect.ts
+@@ -0,0 +1,47 @@
++// MOD: asks Safari to let go of what is no longer used. Its engine lets that pile up in the page and in each worker until
++// there is about as much of it as of what is in use, which in the clock worker of a big game is 400 MB, and an iPhone ends
++// a tab at some 1.4 GB in all. There is no call for it, but the engine counts the WebAssembly memories of the tab, and as
++// each new one brings them past half of those it allows (3 on a phone or tablet, 8 on a Mac) it clears the page or the
++// worker that made it: in the background, once, and the memory itself is empty and goes with the rest. So one is made
++// where much was just let go: a state posted or taken, a layout taken, a game opened or saved.
++import { tabLimited } from "./deviceMemory";
++
++/** The least time between two, ms: each goes through all that is in use, about 0.1 s for a big game's worker */
++const GAP = 400;
++/** whether this page or worker asks at all; a worker is told by the page (`tabLimited` needs the page's navigator) */
++let on: boolean | undefined;
++/** how many memories it takes to be heard; more once asking was seen to do nothing (a browser that counts otherwise) */
++let many = 1;
++const MOST = 4;
++let timer: ReturnType<typeof setTimeout> | undefined, due = 0, again = false, last = -Infinity;
++
++export const collects = () => (on ??= typeof document !== "undefined" && tabLimited() && /AppleWebKit/.test(navigator.userAgent));
++export function setCollects(yes: boolean) { on = yes; }
++
++/** Ask once what the running task let go of is out of its hands: `ms` from now, or later when one was asked just before */
++export function collectSoon(ms = 0) {
++  if (!collects()) return;
++  const now = performance.now(), at = Math.max(now + ms, last + GAP);
++  if (timer !== undefined) {
++    if (at > due) again = true;
++    return;
++  }
++  due = at;
++  timer = setTimeout(ask, at - now);
++}
++
++function ask() {
++  timer = undefined;
++  last = performance.now();
++  // (objects nothing holds from the next task on: still there a while later, the engine has not cleared)
++  const seen = Array.from({ length: 8 }, (_, k) => new WeakRef({ k }));
++  try {
++    for (let k = 0; k < many; k++) new WebAssembly.Memory({ initial: 0 });
++    // the other way it hears: by the bytes of what was made (256 MB, none of them touched)
++    if (many > MOST) void new WebAssembly.Memory({ initial: 4096 }).buffer;
++  } catch { /* none left: it has cleared by now */ }
++  if (many <= MOST) setTimeout(() => { if (seen.every((s) => s.deref())) many++; }, 2 * GAP);
++  if (!again) return;
++  again = false;
++  collectSoon();
++}
 diff --git a/trainworld/app/src/workers/demand.worker.ts b/trainworld/app/src/workers/demand.worker.ts
 index bdcac5e..a3b2908 100644
 --- a/trainworld/app/src/workers/demand.worker.ts
@@ -8935,6 +9170,362 @@ index 0000000..804d35c
 +  }
 +  return out;
 +}
+diff --git a/trainworld/app/src/workers/linePlaces.test.ts b/trainworld/app/src/workers/linePlaces.test.ts
+index 4dc8ee0..8feea1f 100644
+--- a/trainworld/app/src/workers/linePlaces.test.ts
++++ b/trainworld/app/src/workers/linePlaces.test.ts
+@@ -156,6 +156,7 @@ function fail(w: FakeWorker) {
+   assert(w.ended && handled === 2, "a failed pass is logged and ended");
+ }
+ rails.delete(3);
++rails.set(1, railsOf(one.slice()).get(1)!); // (MOD: line 3 was near no other, so its deletion alone lays nothing out)
+ askPlaces(rails);
+ const failing = await worker(7);
+ assert(!placesFinal(rails), "a changed drawing isn't checked before its own layout");
+diff --git a/trainworld/app/src/workers/linePlaces.ts b/trainworld/app/src/workers/linePlaces.ts
+index 6781a00..4f16155 100644
+--- a/trainworld/app/src/workers/linePlaces.ts
++++ b/trainworld/app/src/workers/linePlaces.ts
+@@ -2,14 +2,17 @@
+ // own, and shows only if each line still has the very rows the pass was given (`LineRails.key`, compared by reference),
+ // and Traffic's widths are still those it was given. A pass is owed whenever neither the one under way nor the last one
+ // settled was given the rows and widths of now.
++// MOD: after the first, a pass lays out only the lines a change can move (`linesToLay`), and a line it puts where it was is
++// not made again (`laidAs`). Each station placed made every line of the game again, some 200 MB for a moment.
+ import wasmUrl from "../wasm/track/sim_bg.wasm?url";
+ import { BAND_SHARE } from "../map/bandConstants";
+ import { placeLooks, PLACE_STRIDE } from "../map/linePlace";
+ import { LINE_K, lineRampPx } from "../map/strokeWidth";
+ import { widthsOn } from "../map/trafficHold";
+ import { sameBytes } from "../same";
++import { collects } from "./collect";
+ import type { ClockLine, LineRails, TrafficWidths } from "./protocol";
+-import { drawnPoints, joinLines, LINE_FADED, lineEntryRows, lineRailsOf, linesById, run0StretchOf } from "./railPolylines";
++import { drawnPoints, joinLines, LINE_FADED, LINE_PT_STRIDE, LINE_STRIDE, lineAlone, lineEntryRows, lineRailsOf, lineSpans, packed, run0StretchOf, type LineSpan } from "./railPolylines";
+ import { initWasm } from "./wasmInit";
+ 
+ /** `widths`: `line_places`' own, a line's, a slot's and a lone line's at zooms 15, 14 and 13. `riders`: each row's width in
+@@ -18,8 +21,8 @@ export interface PlaceAsk { module: WebAssembly.Module; rows: Float64Array; widt
+ /** The rows with points added where a place bends, and each point's place (`placeLooks` table rows). `held`: how many of
+  * the places' values are past the most they can store */
+ export interface Placed { rows: Float64Array; places: Int16Array; held: number }
+-/** The rows each line had when a pass was asked for, and Traffic's widths */
+-interface Given { keys: ReadonlyMap<number, Float64Array>; traffic: TrafficWidths | undefined }
++/** The rows each line had when a pass was asked for, and Traffic's widths. MOD: `failed`: its pass gave no places */
++interface Given { keys: ReadonlyMap<number, Float64Array>; traffic: TrafficWidths | undefined; failed?: true }
+ export interface PlacePass extends Placed, Given {}
+ 
+ let compiled: Promise<WebAssembly.Module> | undefined;
+@@ -37,14 +40,19 @@ export function setTrafficWidths(widths: TrafficWidths | undefined) {
+ let arrived: (pass: PlacePass) => void = () => {};
+ export function whenPlaced(fn: (pass: PlacePass) => void) { arrived = fn; }
+ 
+-const compile = () => initWasm(wasmUrl, async () => {
++const compile = (what: string) => initWasm(wasmUrl, async () => {
+   const r = await fetch(wasmUrl);
+   if (!r.ok) throw new Error(`HTTP ${r.status}`); // i18n-ignore: diagnostics
+-  return WebAssembly.compile(await r.arrayBuffer());
+-}, "line places").catch((err) => { // i18n-ignore: diagnostics
++  // (MOD: as it comes in, where it can be: the clock worker starts on it too)
++  const streams = typeof WebAssembly.compileStreaming === "function" && r.headers.get("Content-Type") === "application/wasm";
++  return streams ? WebAssembly.compileStreaming(r) : WebAssembly.compile(await r.arrayBuffer());
++}, what).catch((err) => {
+   compiled = undefined;
+   throw err;
+ });
++/** MOD: the track model's module, compiled once for the clock worker itself and for the layouts (it was held twice, some
++ * 15 MB and what it compiles to) */
++export const trackModule = (what = "line places") => (compiled ??= compile(what)); // i18n-ignore: diagnostics
+ 
+ /** The glue can't let go of its WASM instance, so a pass gives its memory back only with its worker. */
+ function end() {
+@@ -59,8 +67,62 @@ const madeOf = (rails: ReadonlyMap<number, LineRails>, given: Given | undefined)
+ /** Whether the lines of `rails` have their places in Line view: a layout of their rows was taken, or failed. */
+ export const placesFinal = (rails: ReadonlyMap<number, LineRails>) => !rails.size || ofRows(rails, settled);
+ 
++/** MOD: how long a change's layout waits on a device whose tab may hold little (collect.ts) */
++const AFTER_STATE_MS = 1000;
++
++/** MOD: tracks further apart than this share no bundle at any zoom (sim plane units, a metre at the equator): a layout looks
++ * 200 px round a track (`places::REACH_PX`), 1.9 km at zoom 13 */
++const APART = 4096, SQUARES = 2 ** 20;
++const squareOf = (x: number, y: number) => (Math.floor(x / APART) + SQUARES / 2) * SQUARES + Math.floor(y / APART) + SQUARES / 2;
++/** MOD: the squares of that size a line's packed rows pass through (a place every quarter of one along them) */
++const kept = new WeakMap<Float64Array, ReadonlySet<number>>();
++function squares(key: Float64Array): ReadonlySet<number> {
++  const had = kept.get(key);
++  if (had) return had;
++  const out = new Set<number>(), p = packed(key, LINE_STRIDE, LINE_PT_STRIDE);
++  for (let k = 0; k < p.n; k++) {
++    const first = key[p.row(k) + LINE_STRIDE - 2], count = key[p.row(k) + LINE_STRIDE - 1];
++    for (let i = 0; i < count; i++) {
++      const b = p.pt(first + i), a = i ? b - LINE_PT_STRIDE : b;
++      const dx = key[b] - key[a], dy = key[b + 1] - key[a + 1], steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) * 4 / APART));
++      for (let j = 1; j <= steps; j++) out.add(squareOf(key[a] + dx * j / steps, key[a + 1] + dy * j / steps));
++    }
++  }
++  kept.set(key, out);
++  return out;
++}
++
++/** MOD: the lines drawn elsewhere, maybe, since the layout of `was`: every changed, new or deleted one's neighbours, where it
++ * was and where it is, their neighbours and so on. A bundle and all that its order and its shifts depend on is among lines
++ * that near, so the others would be given the places they have. */
++function linesToLay(was: Given | undefined, now: Given): ReadonlyMap<number, Float64Array> {
++  if (!was || was.failed || was.traffic !== now.traffic) return now.keys;
++  const todo: Float64Array[] = [], at = new Map<number, number[]>();
++  for (const [id, key] of now.keys) {
++    const old = was.keys.get(id);
++    if (old !== key) todo.push(key, ...(old ? [old] : []));
++    for (const s of squares(key)) {
++      const there = at.get(s);
++      if (there) there.push(id);
++      else at.set(s, [id]);
++    }
++  }
++  for (const [id, key] of was.keys) if (!now.keys.has(id)) todo.push(key);
++  const near = new Set<number>(), seen = new Set<number>();
++  for (let key = todo.pop(); key; key = todo.pop()) for (const s of squares(key)) {
++    if (seen.has(s)) continue;
++    seen.add(s);
++    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (const id of at.get(s + dx * SQUARES + dy) ?? []) {
++      if (near.has(id)) continue;
++      near.add(id);
++      todo.push(now.keys.get(id)!);
++    }
++  }
++  return new Map(Array.from(now.keys).filter(([id]) => near.has(id)));
++}
++
+ /** Each packed row's width in Traffic, the rows line by line as `joinLines` puts them. */
+-function ridersOf({ keys }: Given, { widths, plain, faded }: TrafficWidths, lines: readonly ClockLine[]): Float64Array {
++function ridersOf(keys: Given["keys"], { widths, plain, faded }: TrafficWidths, lines: readonly ClockLine[]): Float64Array {
+   const byId = new Map(lines.map((l) => [l.id, l]));
+   return Float64Array.from(Array.from(keys).flatMap(([id, key]) => {
+     const l = byId.get(id), had = widths.get(id), rows = lineEntryRows(key);
+@@ -78,6 +140,7 @@ export function askPlaces(rails: ReadonlyMap<number, LineRails>, lines: readonly
+   end();
+   if (!rails.size && !traffic) return;
+   const given: Given = { keys: new Map(Array.from(rails, ([id, lr]) => [id, lr.key])), traffic };
++  const part = linesToLay(settled, given); // MOD
+   const pass: typeof running = running = { ...given };
+   const settle = (then: () => void) => {
+     if (running !== pass) return;
+@@ -85,16 +148,16 @@ export function askPlaces(rails: ReadonlyMap<number, LineRails>, lines: readonly
+     then();
+   };
+   const failed = (err: unknown) => settle(() => {
+-    settled = given;
++    settled = { ...given, failed: true };
+     console.error("line places:", err); // i18n-ignore: diagnostics
+   });
+   const begin = async () => {
+     if (running !== pass) return;
+-    // Nothing to lay out, but Traffic waits for its widths' number
+-    if (!given.keys.size) return settle(() => arrived({ rows: joinLines([]), places: new Int16Array(), held: 0, ...given }));
+-    const module = await (compiled ??= compile());
++    // Nothing to lay out, but Traffic waits for its widths' number (MOD: or a line with none near it was deleted)
++    if (!part.size) return settle(() => arrived({ rows: joinLines([]), places: new Int16Array(), held: 0, ...given }));
++    const module = await trackModule();
+     if (running !== pass) return;
+-    const rows = joinLines([...given.keys.values()]), riders = given.traffic && ridersOf(given, given.traffic, lines);
++    const rows = joinLines([...part.values()]), riders = given.traffic && ridersOf(part, given.traffic, lines);
+     const widths = Float64Array.from([15, 14, 13].flatMap((zoom) => {
+       const line = lineRampPx(zoom, 1, 1);
+       return [line, BAND_SHARE * line, LINE_K * line];
+@@ -112,7 +175,9 @@ export function askPlaces(rails: ReadonlyMap<number, LineRails>, lines: readonly
+     };
+     w.postMessage({ module, rows, widths, riders } satisfies PlaceAsk, [rows.buffer]);
+   };
+-  setTimeout(() => void begin().catch(failed));
++  // (MOD: on an iPhone once the change's state is taken and what that left is cleared; till then a line is drawn by the
++  // places it had, `keepPlaces`)
++  setTimeout(() => void begin().catch(failed), settled && collects() ? AFTER_STATE_MS : 0);
+ }
+ 
+ /** Settle `pass`: the lines of `rails` it draws elsewhere than they are, none when any line or the widths have changed since
+@@ -125,16 +190,42 @@ export function settlePass(rails: ReadonlyMap<number, LineRails>, pass: PlacePas
+   settled = { keys: pass.keys, traffic: pass.traffic };
+   placeFigures = pass.traffic?.figures;
+   const words = placeLooks(pass.places, drawnPoints(pass.rows)) * PLACE_STRIDE;
+-  let at = 0;
+-  for (const [id, rows] of linesById(pass.rows)) {
+-    const was = rails.get(id)!, next = at + drawnPoints(rows) * words;
+-    const now = { ...lineRailsOf(rows, world, pass.places.subarray(at, next)), key: was.key };
+-    at = next;
+-    if (!samePlaces(was, now)) out.set(id, now);
++  for (const span of lineSpans(pass.rows)) {
++    const id = span.line, was = rails.get(id)!, places = pass.places.subarray(span.p0 * words, span.p1 * words);
++    // MOD: a line laid out as it was the last time is drawn so already
++    const laid = digest(pass.rows, span, places);
++    if (laidAs.get(was) === laid) continue;
++    const now = { ...lineRailsOf(lineAlone(pass.rows, span), world, places), key: was.key };
++    const same = samePlaces(was, now);
++    if (!same) out.set(id, now);
++    laidAs.set(same ? was : now, laid);
+   }
+   return out;
+ }
+ 
++/** MOD: what the layout a line is drawn by gave for it (`digest`); none for one drawn by `keepPlaces` or on its own track */
++const laidAs = new WeakMap<LineRails, string>();
++/** MOD: a line's rows (but where its points begin among every line's), points and places as 64 bits */
++function digest(buf: Float64Array, { k0, k1, p0, p1 }: LineSpan, places: Int16Array): string {
++  const p = packed(buf, LINE_STRIDE, LINE_PT_STRIDE), at = buf.byteOffset;
++  let a = 0x811c9dc5 | 0, b = 0x2f0b4c47 | 0;
++  const add = (from: ArrayBufferLike, start: number, end: number) => {
++    const w = new Uint32Array(from, start, (end - start) >> 2);
++    for (let i = 0; i < w.length; i++) {
++      a = Math.imul(a ^ w[i], 0x01000193);
++      b = Math.imul((b << 13 | b >>> 19) ^ w[i], 0x5bd1e995);
++    }
++  };
++  for (let k = k0; k < k1; k++) {
++    const r = p.row(k), first = r + LINE_STRIDE - 2;
++    add(buf.buffer, at + 8 * r, at + 8 * first);
++    add(buf.buffer, at + 8 * (first + 1), at + 8 * (first + 2));
++  }
++  add(buf.buffer, at + 8 * p.pt(p0), at + 8 * p.pt(p1));
++  add(places.buffer, places.byteOffset, places.byteOffset + places.byteLength);
++  return `${a >>> 0} ${b >>> 0} ${p1 - p0} ${places.length}`;
++}
++
+ /** `a` and `b` are of the same sim rows. */
+ const samePlaces = (a: LineRails, b: LineRails) => (["rows", "strokes"] as const).every((k) =>
+   a[k].every((row, i) => sameBytes(row.pts, b[k][i].pts) && sameBytes(row.places, b[k][i].places)));
+diff --git a/trainworld/app/src/workers/linePlacesPart.test.ts b/trainworld/app/src/workers/linePlacesPart.test.ts
+new file mode 100644
+index 0000000..62029bf
+--- /dev/null
++++ b/trainworld/app/src/workers/linePlacesPart.test.ts
+@@ -0,0 +1,127 @@
++// MOD: after the first layout only the lines a change can move are laid out, and they come out as in a layout of every line.
++// Run with: npm run test:ts --prefix trainworld/app src/workers/linePlacesPart.test.ts
++import "../map/testLocation";
++import { PLACE_STRIDE } from "../map/linePlace";
++import { sameBytes } from "../same";
++import { askPlaces as askFor, placesFinal, settlePass, whenPlaced, type PlaceAsk, type Placed, type PlacePass } from "./linePlaces";
++import type { ClockLine, LineRails } from "./protocol";
++import { drawnRows, LINE_PT_STRIDE, LINE_STRIDE, lineRailsOf, lineSpans } from "./railPolylines";
++
++function assert(cond: unknown, msg: string): asserts cond {
++  if (!cond) throw new Error(msg);
++}
++
++const fs = "node:fs";
++const { readFileSync } = await import(/* @vite-ignore */ fs);
++const wasm = readFileSync(new URL("../wasm/track/sim_bg.wasm", import.meta.url));
++
++/** The real worker's code, run at once. */
++const inWorker = {} as { onmessage: (e: { data: PlaceAsk }) => void; postMessage: (out: Placed) => void };
++const asks: PlaceAsk[] = [];
++class FakeWorker {
++  onmessage!: (e: { data: Placed }) => void;
++  postMessage(ask: PlaceAsk) {
++    asks.push(ask);
++    inWorker.postMessage = (data) => this.onmessage({ data });
++    inWorker.onmessage({ data: ask });
++  }
++  terminate() {}
++}
++Object.assign(globalThis, { self: inWorker, Worker: FakeWorker, fetch: async () => new Response(wasm, { headers: { "Content-Type": "application/wasm" } }) });
++await import("./linePlaces.worker");
++
++/** One line's packed rows at plane height `y` between the `xs`, with a point every 500 m */
++function packedLine(id: number, y: number, xs: number[]): Float64Array {
++  const rows: number[] = [], pts: number[] = [], east = xs[1] > xs[0];
++  for (let k = 0; k + 1 < xs.length; k++) {
++    const n = Math.round(Math.abs(xs[k + 1] - xs[k]) / 500) + 1;
++    rows.push(id, 0, k, id * 10 + k, 0, east ? 0 : 1, 0, Math.abs(xs[k + 1] - xs[k]), 0, k, k, k, k + 1, -1, -1, pts.length / LINE_PT_STRIDE, n);
++    for (let i = 0; i < n; i++) pts.push(xs[k] + (xs[k + 1] - xs[k]) * i / (n - 1), y, 0, 0, east ? 1 : -1, 0);
++  }
++  assert(rows.length === (xs.length - 1) * LINE_STRIDE, "a line row's columns");
++  return Float64Array.from([xs.length - 1, ...rows, ...pts]);
++}
++
++let worlds = 0;
++const world = (p: Float64Array) => (worlds++, p);
++const passes: PlacePass[] = [];
++whenPlaced((pass) => passes.push(pass));
++const lineOf = (id: number): ClockLine => ({ id, stops: [1, 2, 3] }) as ClockLine;
++
++/** The lines as the clock worker keeps them: `change` gives new rows to some and deletes others (null), then the layout
++ * owed for it is taken. Which lines it was asked for, and which it moved. */
++async function laidOut(rails: Map<number, LineRails>, change: Record<number, Float64Array | null>) {
++  for (const [id, buf] of Object.entries(change)) {
++    if (buf) rails.set(Number(id), lineRailsOf(buf, world));
++    else rails.delete(Number(id));
++  }
++  const asked = asks.length, had = passes.length;
++  askFor(rails, Array.from(rails.keys(), lineOf));
++  for (const until = Date.now() + 30_000; passes.length === had && Date.now() < until;) await new Promise((r) => setTimeout(r));
++  assert(passes.length === had + 1, "the layout is answered");
++  worlds = 0;
++  const moved = settlePass(rails, passes[had], world);
++  for (const [id, lr] of moved) rails.set(id, lr);
++  assert(placesFinal(rails), "nothing is owed after it");
++  return { asked: asks.length === asked ? [] : Array.from(lineSpans(asks[asked].rows), (s) => s.line), moved: [...moved.keys()] };
++}
++const list = (ids: number[]) => ids.join();
++
++/** Each line as a first layout of every line draws it. */
++async function afresh(rails: ReadonlyMap<number, LineRails>) {
++  const all = new Map(Array.from(rails, ([id, lr]): [number, LineRails] => [id, lineRailsOf(lr.key, world)]));
++  const { line_places } = await import("../wasm/track/sim");
++  const { joinLines } = await import("./railPolylines");
++  const placed = line_places(joinLines(Array.from(all.values(), (lr) => lr.key)), asks[0].widths, undefined);
++  const pass: Placed = { held: placed.held(), rows: placed.take_polylines(), places: placed.take_places() };
++  let at = 0;
++  for (const span of lineSpans(pass.rows)) {
++    const { lineAlone } = await import("./railPolylines");
++    const words = (span.p1 - span.p0) * PLACE_STRIDE;
++    all.set(span.line, lineRailsOf(lineAlone(pass.rows, span), world, pass.places.subarray(at, at + words)));
++    at += words;
++  }
++  return all;
++}
++async function asAfresh(rails: ReadonlyMap<number, LineRails>, why: string) {
++  const want = await afresh(rails);
++  for (const [id, lr] of rails) {
++    const a = drawnRows(lr), b = drawnRows(want.get(id)!);
++    assert(a.length === b.length && a.every((row, i) => sameBytes(row.pts, b[i].pts) && sameBytes(row.places, b[i].places)), `line ${id} is drawn as by a layout of every line ${why}`);
++  }
++}
++
++// Lines 1 and 2 share track, 4 joins them further on; 3 is 20 km north, and 5 beside it.
++const rails = new Map<number, LineRails>();
++const first = await laidOut(rails, { 1: packedLine(1, 0, [0, 3000, 6000]), 2: packedLine(2, 5, [6000, 0]), 3: packedLine(3, 20_000, [0, 6000]), 4: packedLine(4, 3, [5000, 20_000]), 5: packedLine(5, 20_005, [0, 6000]) });
++assert(list(first.asked) === "1,2,3,4,5" && first.moved.length === 5, `the first layout has every line, not ${list(first.asked)}`);
++await asAfresh(rails, "at first");
++
++const split = await laidOut(rails, { 4: packedLine(4, 3, [5000, 9000, 20_000]) });
++assert(list(split.asked) === "1,2,4", `a changed line is laid out with those near it alone, not ${list(split.asked)}`);
++assert(list(split.moved) === "4" && worlds === 2, `and only it is made again, not ${list(split.moved)} (${worlds} rows)`);
++await asAfresh(rails, "after a line changed");
++
++const north = await laidOut(rails, { 5: null });
++assert(list(north.asked) === "3" && list(north.moved) === "3", `a deleted line's neighbours are laid out, not ${list(north.asked)}`);
++await asAfresh(rails, "after one was deleted");
++
++const alone = await laidOut(rails, { 3: null });
++assert(!alone.asked.length && !alone.moved.length, "nothing is laid out for a deleted line that was near none");
++
++const away = await laidOut(rails, { 2: packedLine(2, -20_000, [6000, 0]) });
++assert(list(away.asked) === "1,2,4", `a line moved away is laid out with those it was near, not ${list(away.asked)}`);
++await asAfresh(rails, "after one moved away");
++
++const back = await laidOut(rails, { 2: packedLine(2, 5, [6000, 0]), 6: packedLine(6, 40_000, [0, 30_000]) });
++assert(list(back.asked) === "1,2,4,6", `and with those it comes near, and a new line too, not ${list(back.asked)}`);
++await asAfresh(rails, "after it came back");
++
++// A line that runs by 1.9 km off is near; one 9 km off is not, however long the straight between two points.
++const long = (y: number) => { const p = packedLine(7, y, [-30_000, 30_000]); return Float64Array.from([1, ...p.subarray(1, 1 + LINE_STRIDE - 1), 2, ...p.subarray(1 + LINE_STRIDE, 1 + LINE_STRIDE + LINE_PT_STRIDE), ...p.subarray(p.length - LINE_PT_STRIDE)]); };
++assert(list((await laidOut(rails, { 7: long(-1900) })).asked) === "1,2,4,7", "a line 1.9 km off is laid out with them");
++assert(list((await laidOut(rails, { 7: null })).asked) === "1,2,4", "as it is when it goes");
++assert(list((await laidOut(rails, { 7: long(-9000) })).asked) === "7", "one 9 km off is not");
++await asAfresh(rails, "in the end");
++
++console.log("linePlacesPart: what a change lays out, and that it comes out the same; ok");
 diff --git a/trainworld/app/src/workers/memoryPressure.ts b/trainworld/app/src/workers/memoryPressure.ts
 new file mode 100644
 index 0000000..befbf03
@@ -9040,7 +9631,7 @@ index 9cc6e57..aae5296 100644
     * while the fares have areas and some hop passes a station with a zone */
    passFares?: number[][][];
 diff --git a/trainworld/app/src/workers/protocolEdits.ts b/trainworld/app/src/workers/protocolEdits.ts
-index a0266c3..39648d5 100644
+index a0266c3..3c5dc02 100644
 --- a/trainworld/app/src/workers/protocolEdits.ts
 +++ b/trainworld/app/src/workers/protocolEdits.ts
 @@ -170,6 +170,7 @@ export type EditOp =
@@ -9097,7 +9688,16 @@ index a0266c3..39648d5 100644
    /** T-1791, T-3423: put lines and groups straight in a group (0 for none); "new" makes one inside `parent` (0: at the top), and
     * `groupName` names one ("" for its oldest line's name); one undoable edit, no service change */
    | { op: "groupMembers"; lines: number[]; groups: number[]; group: number | "new"; parent: number }
-@@ -590,6 +611,8 @@ export type ToClock =
+@@ -442,6 +463,8 @@ export type ToClock =
+       maskWaitMs?: number;
+       /** T-2802: the least the WASM memory grows by, bytes (`heapStep` in deviceMemory.ts) */
+       heapStep?: number;
++      /** MOD: whether the worker asks the engine to let go of what is no longer used (collect.ts) */
++      collect?: boolean;
+       channel: Channel;
+       published?: boolean;
+       /** T-5477: the track model's runtime invariants checked (`INVARIANTS_ON` in game/runtimeInvariants.ts) */
+@@ -590,6 +613,8 @@ export type ToClock =
    | { kind: "clearCrossoverOffer" }
    /** T-3420: the line ids the player hid on the map; outside the undo history */
    | { kind: "hideLines"; lines: string[] }
@@ -9106,7 +9706,7 @@ index a0266c3..39648d5 100644
    | { kind: "saveSlot"; action: "refresh" | "earned" | "save" | "create" | "rename" | "delete"; key?: string; name?: string }
    /** inspector queries (T-031), answered with "answer": a junction's moves
     * (`TrackApi.junction_info`), where a line waits in a demand period (`line_delays_in`), a blueprint
-@@ -644,7 +667,7 @@ export type ToClock =
+@@ -644,7 +669,7 @@ export type ToClock =
          | { what: "lineTrips"; line: number; t0: number; t1: number }
          | { what: "runVisits"; line: number }
          | { what: "exactSlots"; line: number }
@@ -9153,6 +9753,38 @@ index 3510b4a..f9a351f 100644
    /** `backups`: the active slot's (T-744), newest first */
    /** `viewing` (T-3257): the game in hand is a network viewed from Community, in no slot: its card, `key` "" */
    /** `game` (T-3734): the game `active` holds, as `loaded`'s `game`; during a load into another slot still the game
+diff --git a/trainworld/app/src/workers/railPolylines.ts b/trainworld/app/src/workers/railPolylines.ts
+index 1d95bfd..f49e186 100644
+--- a/trainworld/app/src/workers/railPolylines.ts
++++ b/trainworld/app/src/workers/railPolylines.ts
+@@ -275,6 +275,27 @@ export function linesById(buf: Float64Array, movedRails?: ReadonlyMap<number, Pl
+   return out;
+ }
+ 
++/** MOD: where one line's rows and points are in a packed `line_polylines`: rows `k0` to `k1`, points `p0` to `p1` */
++export interface LineSpan { line: number; k0: number; k1: number; p0: number; p1: number }
++export function* lineSpans(buf: Float64Array): Generator<LineSpan> {
++  const p = packed(buf, LINE_STRIDE, LINE_PT_STRIDE), FIRST = LINE_STRIDE - 2, COUNT = LINE_STRIDE - 1;
++  for (let k0 = 0, k1 = 0; k0 < p.n; k0 = k1) {
++    const line = buf[p.row(k0)];
++    for (k1 = k0 + 1; k1 < p.n && buf[p.row(k1)] === line;) k1++;
++    const last = p.row(k1 - 1);
++    yield { line, k0, k1, p0: buf[p.row(k0) + FIRST], p1: buf[last + FIRST] + buf[last + COUNT] };
++  }
++}
++/** MOD: that line in a packed buffer of its own, as `linesById` gives every line */
++export function lineAlone(buf: Float64Array, { k0, k1, p0, p1 }: LineSpan): Float64Array {
++  const p = packed(buf, LINE_STRIDE, LINE_PT_STRIDE), n = k1 - k0, out = new Float64Array(1 + n * LINE_STRIDE + (p1 - p0) * LINE_PT_STRIDE);
++  out[0] = n;
++  out.set(buf.subarray(p.row(k0), p.row(k1)), 1);
++  for (let r = 1; r < 1 + n * LINE_STRIDE; r += LINE_STRIDE) out[r + LINE_STRIDE - 2] -= p0;
++  out.set(buf.subarray(p.pt(p0), p.pt(p1)), 1 + n * LINE_STRIDE);
++  return out;
++}
++
+ /** How many points one line's packed rows (`linesById`) hold */
+ export const drawnPoints = (buf: Float64Array) => (buf.length - packed(buf, LINE_STRIDE).pt(0)) / LINE_PT_STRIDE;
+ 
 diff --git a/trainworld/app/src/workers/saveFile.ts b/trainworld/app/src/workers/saveFile.ts
 index 8b72a2d..230e8e7 100644
 --- a/trainworld/app/src/workers/saveFile.ts
@@ -9234,11 +9866,14 @@ index 8b72a2d..230e8e7 100644
  
  /** T-3948, T-4014: whether a newer build wrote this save, so this one cannot read all of it: a newer header format, a
 diff --git a/trainworld/app/src/workers/slots.ts b/trainworld/app/src/workers/slots.ts
-index 54155ef..094f3e2 100644
+index 54155ef..fa38197 100644
 --- a/trainworld/app/src/workers/slots.ts
 +++ b/trainworld/app/src/workers/slots.ts
-@@ -7,7 +7,7 @@ import type { MessageKey } from "../i18n"; // type only: this worker sends keys,
+@@ -5,9 +5,10 @@
+ 
+ import type { MessageKey } from "../i18n"; // type only: this worker sends keys, the page words them (docs/localization.md "Workers")
  import type { TrackApi } from "../wasm/track/sim";
++import { collectSoon } from "./collect"; // MOD
  import { LEGACY_SAVE_CITY as city, hasGameContent, listSlots, fillEarned, writeSlot, SlotTakenError, renameSlot, leaseSlot, ORIGINAL_SLOT, readStored, listBackups, writeBackup, dropOldBackups, backupSlot, BACKUP_STEPS, slotName, writePending, readSync, writeSync, withRoom, lastSync, deleteClipsOf, type PendingLoad, type SlotBackup, type SlotLease, type SlotSummary, type StoredSave } from "./saveFile";
  import type { FromClock, ToClock } from "./protocol";
 -import { claim, editedHere, editedThere, fetchGame, GAP_MS, lastListFailure, listGames, newGameId, onTokenGone, removeSlot, sendDeletes, settle as settleCloud, splitOff, tieNew, tiedTo, upload, writeFetched, type CloudContext } from "./cloud";
@@ -9246,7 +9881,7 @@ index 54155ef..094f3e2 100644
  import { editOf, slotOrigins, syncedEditOf } from "./versions";
  import { panicState } from "./clockPanic";
  import { saveDb } from "../game/trackBuild";
-@@ -318,21 +318,37 @@ onTokenGone((token) => send({ kind: "accountGone", token }));
+@@ -318,21 +319,37 @@ onTokenGone((token) => send({ kind: "accountGone", token }));
  
  /** After slot `key` was written: up now (`force`, a save by hand), or once the gap since its last
   * upload has passed. `fresh`: the slot's first write, which ties it to the account signed in. */
@@ -9268,7 +9903,7 @@ index 54155ef..094f3e2 100644
    cloudTimers.delete(key);
 -  await cloudUp(key, force);
 +  await cloudUp(key, true);
-+}
+ }
 +/** MOD (GitHub save sync): slot `key` up if its gap has passed, else once it has. Asked in the queue, after any upload
 + * running now: a big save's can outlast several autosaves, and those must wait the gap from its end. */
 +function cloudDue(key: string): Promise<unknown> {
@@ -9285,13 +9920,13 @@ index 54155ef..094f3e2 100644
 +    cloudTimers.delete(key);
 +    await upNow(key, false);
 +  });
- }
++}
 +/** MOD: each slot's bytes as last written or sent, for the gap and the retry */
 +const sizes = new Map<string, number>();
  
  /** Slot `key` up as stored. The game in hand is claimed first; a 409 "elsewhere" on it means another
   * device opened it, and this page gives way (a save by hand sends `force` and takes it back). */
-@@ -344,6 +360,7 @@ async function upNow(key: string, force: boolean) {
+@@ -344,6 +361,7 @@ async function upNow(key: string, force: boolean) {
    if (!ctx?.on || saves.testPage) return;
    if (key === saves.activeSlot && !force && saves.cloudClaimed !== key) { await openOnAccount(ctx); await publishSlots(); return; }
    const [s, rec] = await Promise.all([readStored(key), readSync(key)]);
@@ -9299,7 +9934,7 @@ index 54155ef..094f3e2 100644
    // T-2030: the clock's own saves go up with the next player change, a save by hand or a rename
    if (!force && (!s || !rec || !editedHere(s, rec))) { if (key === saves.activeSlot) upFailed(false); return; }
    const there = async () => s && tiedTo(rec, ctx) ? (await listGames(ctx))?.games.find((g) => g.id === rec.id) : undefined;
-@@ -364,9 +381,14 @@ async function upNow(key: string, force: boolean) {
+@@ -364,9 +382,14 @@ async function upNow(key: string, force: boolean) {
  }
  
  
@@ -9316,7 +9951,7 @@ index 54155ef..094f3e2 100644
  }
  
  async function giveWay(key: string) {
-@@ -401,6 +423,7 @@ async function openOnAccount(ctx: CloudContext) {
+@@ -401,6 +424,7 @@ async function openOnAccount(ctx: CloudContext) {
    if (!key || !saves.activeLease || saves.cloudClaimed === key || saves.cloudTaken === key) return;
    let [stored, rec] = await Promise.all([readStored(key), readSync(key)]);
    if (!stored || !tiedTo(rec, ctx)) return; // a new game not written yet, or not on this account
@@ -9324,7 +9959,7 @@ index 54155ef..094f3e2 100644
    const list = await listGames(ctx);
    // T-2030: a player change here, written or not; the clock's own saves are not one
    const changed = () => editedHere(stored!, rec!) || (saves.dirty && saves.editAt > syncedEditOf(rec!));
-@@ -647,7 +670,7 @@ export function autosave(): Promise<boolean> {
+@@ -647,7 +671,7 @@ export function autosave(): Promise<boolean> {
        if (name) saves.newSlotName = null;
        if (saves.unwritten === key) saves.unwritten = null;
        await writeBackup(key, { bytes, at, day, city, ...summary, origin: saves.gameOrigin, edit }, saves.backupSteps);
@@ -9333,7 +9968,19 @@ index 54155ef..094f3e2 100644
        saves.savedAt = at;
        saves.seenEdit = saves.editAt;
        saves.saveFailure = undefined;
-@@ -732,15 +755,17 @@ async function saveCopy(name?: string) {
+@@ -671,7 +695,10 @@ export function autosave(): Promise<boolean> {
+       saves.saveFailure = writeFailed(err);
+       await publishSlots(saves.saveFailure);
+       return false;
+-    } finally { saves.saveInFlight = null; }
++    } finally {
++      saves.saveInFlight = null;
++      collectSoon(1000); // MOD
++    }
+   })();
+   return saves.saveInFlight;
+ }
+@@ -732,15 +759,17 @@ async function saveCopy(name?: string) {
    try {
      // T-2037: a copy is another version of the same game
      saves.gameOrigin ??= newGameId();
